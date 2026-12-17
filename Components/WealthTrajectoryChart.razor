@@ -1,0 +1,129 @@
+@using System.Globalization
+
+<div class="chart-card">
+    <div class="chart-header">
+        <div>
+            <h3>Évolution du patrimoine net total</h3>
+            <p class="muted small">Fortune financière liquide + valeur nette immobilière de la retraite jusqu'à l'horizon (@EndAge ans)</p>
+        </div>
+        <div class="chart-legend">
+            <span class="legend-item"><span class="dot" style="background:var(--accent-blue)"></span>100 % Rente</span>
+            <span class="legend-item"><span class="dot" style="background:var(--accent-red)"></span>Votre Mix (@Math.Round(Mix.CapitalSharePct) % Cap.)</span>
+            <span class="legend-item"><span class="dot" style="background:var(--accent-green)"></span>@CapitalLabel</span>
+        </div>
+    </div>
+
+    @if (Annuity.YearlyRows.Count > 1)
+    {
+        <div class="svg-wrap">
+            <svg viewBox="0 0 680 280" class="responsive-svg" role="img" aria-label="Courbes d'évolution du patrimoine net">
+                @{
+                    const double left = 64, right = 656, top = 18, bottom = 238;
+                    var width = right - left;
+                    var height = bottom - top;
+
+                    var maxVal = new[]
+                    {
+                        Annuity.YearlyRows.Max(r => r.TotalNetWorth),
+                        Mix.YearlyRows.Max(r => r.TotalNetWorth),
+                        Capital.YearlyRows.Max(r => r.TotalNetWorth),
+                        100_000.0
+                    }.Max() * 1.08;
+
+                    var minAge = Annuity.YearlyRows.First().Age;
+                    var maxAge = Annuity.YearlyRows.Last().Age;
+                    var ageSpan = Math.Max(1, maxAge - minAge);
+
+                    double MapX(int age) => left + (age - minAge) / (double)ageSpan * width;
+                    double MapY(double val) => bottom - Math.Clamp(val, 0, maxVal) / maxVal * height;
+
+                    string BuildPath(List<AnnualProjectionRow> rows)
+                    {
+                        var pts = rows.Select(r => $"{F(MapX(r.Age))},{F(MapY(r.TotalNetWorth))}");
+                        return "M " + string.Join(" L ", pts);
+                    }
+
+                    string BuildArea(List<AnnualProjectionRow> rows)
+                    {
+                        var line = string.Join(" L ", rows.Select(r => $"{F(MapX(r.Age))},{F(MapY(r.TotalNetWorth))}"));
+                        return $"M {F(MapX(rows.First().Age))},{F(bottom)} L {line} L {F(MapX(rows.Last().Age))},{F(bottom)} Z";
+                    }
+                }
+
+                @* Grille horizontale *@
+                @for (int g = 0; g <= 4; g++)
+                {
+                    var yVal = maxVal * g / 4.0;
+                    var yPos = MapY(yVal);
+                    <g>
+                        <line x1="@F(left)" y1="@F(yPos)" x2="@F(right)" y2="@F(yPos)" class="chart-grid" />
+                        <text x="@F(left - 8)" y="@F(yPos + 4)" text-anchor="end" class="chart-axis-label">@SwissFormat.ChfCompact(yVal)</text>
+                    </g>
+                }
+
+                @* Étiquettes âge sur axe X *@
+                @{
+                    var stepAge = ageSpan > 24 ? 5 : ageSpan > 12 ? 3 : 2;
+                    for (int a = minAge; a <= maxAge; a += stepAge)
+                    {
+                        var xPos = MapX(a);
+                        <g>
+                            <line x1="@F(xPos)" y1="@F(bottom)" x2="@F(xPos)" y2="@F(bottom + 5)" class="chart-axis-tick" />
+                            <text x="@F(xPos)" y="@F(bottom + 20)" text-anchor="middle" class="chart-axis-label">@a ans</text>
+                        </g>
+                    }
+                }
+
+                @* Zone douce sous Votre Mix *@
+                <path d="@BuildArea(Mix.YearlyRows)" fill="var(--accent-red)" opacity="0.08" />
+
+                @* Ligne Point d'équilibre si existant *@
+                @if (BreakEvenAge.HasValue && BreakEvenAge.Value >= minAge && BreakEvenAge.Value <= maxAge)
+                {
+                    var bx = MapX(BreakEvenAge.Value);
+                    <g>
+                        <line x1="@F(bx)" y1="@F(top)" x2="@F(bx)" y2="@F(bottom)" stroke="var(--accent-amber)" stroke-width="1.5" stroke-dasharray="4 4" />
+                        <text x="@F(Math.Min(bx + 6, right - 95))" y="@F(top + 12)" class="chart-callout" fill="var(--accent-amber)">Équilibre : @BreakEvenAge ans</text>
+                    </g>
+                }
+
+                @* Courbes *@
+                <path d="@BuildPath(Annuity.YearlyRows)" fill="none" stroke="var(--accent-blue)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="@BuildPath(Capital.YearlyRows)" fill="none" stroke="var(--accent-green)" stroke-width="2.5" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="@BuildPath(Mix.YearlyRows)" fill="none" stroke="var(--accent-red)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+
+                @* Points finaux *@
+                <circle cx="@F(MapX(Annuity.YearlyRows.Last().Age))" cy="@F(MapY(Annuity.FinalTotalNetWorth))" r="4.5" fill="var(--accent-blue)" />
+                <circle cx="@F(MapX(Capital.YearlyRows.Last().Age))" cy="@F(MapY(Capital.FinalTotalNetWorth))" r="4.5" fill="var(--accent-green)" />
+                <circle cx="@F(MapX(Mix.YearlyRows.Last().Age))" cy="@F(MapY(Mix.FinalTotalNetWorth))" r="5.5" fill="var(--accent-red)" />
+            </svg>
+        </div>
+
+        <div class="chart-footer-stats">
+            <div class="mini-stat">
+                <span class="mini-label">Final 100 % Rente (@EndAge ans)</span>
+                <strong class="num" style="color:var(--accent-blue)">@SwissFormat.Chf(Annuity.FinalTotalNetWorth)</strong>
+            </div>
+            <div class="mini-stat">
+                <span class="mini-label">Final Votre Mix (@Math.Round(Mix.CapitalSharePct) % Cap.)</span>
+                <strong class="num" style="color:var(--accent-red)">@SwissFormat.Chf(Mix.FinalTotalNetWorth)</strong>
+            </div>
+            <div class="mini-stat">
+                <span class="mini-label">Final @CapitalLabel</span>
+                <strong class="num" style="color:var(--accent-green)">@SwissFormat.Chf(Capital.FinalTotalNetWorth)</strong>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StrategySimulationResult Annuity { get; set; } = default!;
+    [Parameter, EditorRequired] public StrategySimulationResult Mix { get; set; } = default!;
+    [Parameter, EditorRequired] public StrategySimulationResult Capital { get; set; } = default!;
+    [Parameter] public int? BreakEvenAge { get; set; }
+
+    private int EndAge => Annuity.YearlyRows.LastOrDefault()?.Age ?? 88;
+    private string CapitalLabel => Capital.CapitalSharePct >= 99.5 ? "100 % Capital" : $"{Math.Round(Capital.CapitalSharePct)} % Capital";
+
+    private static string F(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+}

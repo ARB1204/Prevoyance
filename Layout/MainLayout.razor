@@ -1,0 +1,138 @@
+@inherits LayoutComponentBase
+@inject AppStateService AppState
+@implements IDisposable
+
+<div class="app-shell">
+    <aside class="sidebar" aria-label="Navigation principale">
+        <div class="brand">
+            <div class="swiss-badge" aria-hidden="true">+</div>
+            <div>
+                <div class="brand-title">PrévoyanceCH</div>
+                <div class="brand-sub">Retraite &amp; Fiscalité Suisse</div>
+            </div>
+        </div>
+
+        <div class="scenario-pill">
+            <div class="scenario-pill-label">Scénario actif</div>
+            <select class="scenario-select" value="@AppState.CurrentScenario.Id" @onchange="OnScenarioChanged" aria-label="Sélectionner un scénario">
+                @foreach (var s in AppState.SavedScenarios)
+                {
+                    <option value="@s.Id">@s.Name</option>
+                }
+            </select>
+            <div class="scenario-meta">
+                <span>@AppState.CurrentScenario.Location.CantonCode · @AppState.CurrentScenario.Location.MunicipalityName</span>
+                <span>Retraite @AppState.CurrentScenario.Profile.RetirementAge ans</span>
+            </div>
+        </div>
+
+        <nav class="nav-list">
+            <NavLink class="nav-item" href="" Match="NavLinkMatch.All">
+                <span class="nav-ico" aria-hidden="true">◎</span>
+                <span>Synthèse &amp; Mix</span>
+            </NavLink>
+            <NavLink class="nav-item" href="besoins">
+                <span class="nav-ico" aria-hidden="true">▤</span>
+                <span>Besoins Retraite</span>
+            </NavLink>
+            <NavLink class="nav-item" href="caisse">
+                <span class="nav-ico" aria-hidden="true">⛨</span>
+                <span>Caisse LPP &amp; Piliers</span>
+            </NavLink>
+            <NavLink class="nav-item" href="fiscalite">
+                <span class="nav-ico" aria-hidden="true">◈</span>
+                <span>Canton &amp; Fiscalité</span>
+            </NavLink>
+            <NavLink class="nav-item" href="patrimoine">
+                <span class="nav-ico" aria-hidden="true">⬡</span>
+                <span>Fortune &amp; Revenus</span>
+            </NavLink>
+            <NavLink class="nav-item" href="projection">
+                <span class="nav-ico" aria-hidden="true">☰</span>
+                <span>Projection &amp; Scénarios</span>
+            </NavLink>
+        </nav>
+
+        <div class="sidebar-footer">
+            <button type="button" class="btn btn-ghost btn-sm full-width" @onclick="AppState.ToggleThemeAsync">
+                @(AppState.IsDarkMode ? "☀ Mode clair" : "☾ Mode sombre")
+            </button>
+            <div class="copyright-note">
+                © 2026 Arnaud B. · Licence GNU GPL-3.0
+            </div>
+        </div>
+    </aside>
+
+    <div class="main-column">
+        <header class="mobile-topbar">
+            <div class="mobile-brand">
+                <span class="swiss-badge sm" aria-hidden="true">+</span>
+                <div>
+                    <div class="mobile-title">PrévoyanceCH</div>
+                    <div class="mobile-sub">@AppState.CurrentScenario.Location.CantonCode (@AppState.CurrentScenario.Location.MunicipalityName) · Mix @Math.Round(AppState.CurrentScenario.Strategy.CapitalSharePct)% Cap.</div>
+                </div>
+            </div>
+            <button type="button" class="icon-btn" @onclick="AppState.ToggleThemeAsync" aria-label="Changer de thème">
+                @(AppState.IsDarkMode ? "☀" : "☾")
+            </button>
+        </header>
+
+        <main class="page-content">
+            @Body
+            <footer class="mobile-footer">
+                © 2026 Arnaud B. — PrévoyanceCH · Licence GNU GPL-3.0 · Modélisation indicative hors conseil fiscal officiel
+            </footer>
+        </main>
+    </div>
+
+    <nav class="mobile-tabbar" aria-label="Navigation mobile">
+        <NavLink class="tab-item" href="" Match="NavLinkMatch.All">
+            <span class="tab-ico" aria-hidden="true">◎</span>
+            <span>Mix</span>
+        </NavLink>
+        <NavLink class="tab-item" href="besoins">
+            <span class="tab-ico" aria-hidden="true">▤</span>
+            <span>Besoins</span>
+        </NavLink>
+        <NavLink class="tab-item" href="caisse">
+            <span class="tab-ico" aria-hidden="true">⛨</span>
+            <span>LPP</span>
+        </NavLink>
+        <NavLink class="tab-item" href="fiscalite">
+            <span class="tab-ico" aria-hidden="true">◈</span>
+            <span>Impôts</span>
+        </NavLink>
+        <NavLink class="tab-item" href="patrimoine">
+            <span class="tab-ico" aria-hidden="true">⬡</span>
+            <span>Fortune</span>
+        </NavLink>
+        <NavLink class="tab-item" href="projection">
+            <span class="tab-ico" aria-hidden="true">☰</span>
+            <span>Détail</span>
+        </NavLink>
+    </nav>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        AppState.OnChange += HandleChange;
+        await AppState.InitializeAsync();
+    }
+
+    private void OnScenarioChanged(ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            AppState.SelectScenario(id);
+        }
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        AppState.OnChange -= HandleChange;
+    }
+}

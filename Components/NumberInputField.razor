@@ -1,0 +1,66 @@
+@using System.Globalization
+
+<div class="field-group">
+    <div class="field-header">
+        <label class="field-label" for="@_id">@Label</label>
+        @if (!string.IsNullOrEmpty(Badge))
+        {
+            <span class="field-badge">@Badge</span>
+        }
+    </div>
+    <div class="field-input-row">
+        <input id="@_id"
+               class="field-input"
+               type="number"
+               step="@Step.ToString(CultureInfo.InvariantCulture)"
+               min="@(Min?.ToString(CultureInfo.InvariantCulture))"
+               max="@(Max?.ToString(CultureInfo.InvariantCulture))"
+               value="@Value.ToString(CultureInfo.InvariantCulture)"
+               @onchange="HandleInput" />
+        @if (!string.IsNullOrEmpty(Unit))
+        {
+            <span class="field-unit">@Unit</span>
+        }
+    </div>
+    @if (ShowSlider && Min.HasValue && Max.HasValue)
+    {
+        <input class="field-slider"
+               type="range"
+               step="@SliderStep.ToString(CultureInfo.InvariantCulture)"
+               min="@Min.Value.ToString(CultureInfo.InvariantCulture)"
+               max="@Max.Value.ToString(CultureInfo.InvariantCulture)"
+               value="@Math.Clamp(Value, Min.Value, Max.Value).ToString(CultureInfo.InvariantCulture)"
+               @oninput="HandleInput" />
+    }
+    @if (!string.IsNullOrEmpty(HelpText))
+    {
+        <div class="field-help">@HelpText</div>
+    }
+</div>
+
+@code {
+    private readonly string _id = "fld_" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string? Badge { get; set; }
+    [Parameter] public string? Unit { get; set; }
+    [Parameter] public string? HelpText { get; set; }
+    [Parameter] public double Value { get; set; }
+    [Parameter] public EventCallback<double> ValueChanged { get; set; }
+    [Parameter] public double? Min { get; set; }
+    [Parameter] public double? Max { get; set; }
+    [Parameter] public double Step { get; set; } = 1;
+    [Parameter] public double SliderStep { get; set; } = 1;
+    [Parameter] public bool ShowSlider { get; set; }
+
+    private async Task HandleInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString()?.Replace(',', '.').Replace("'", "").Replace(" ", "");
+        if (double.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed))
+        {
+            if (Min.HasValue) parsed = Math.Max(Min.Value, parsed);
+            if (Max.HasValue) parsed = Math.Min(Max.Value, parsed);
+            await ValueChanged.InvokeAsync(parsed);
+        }
+    }
+}

@@ -1,0 +1,205 @@
+@page "/patrimoine"
+@inject AppStateService AppState
+@implements IDisposable
+
+<PageTitle>Profil, Fortune &amp; Autres Revenus — PrévoyanceCH</PageTitle>
+
+@{
+    var s = AppState.CurrentScenario;
+    var p = s.Profile;
+    var w = s.WealthAndIncome;
+    var st = s.Strategy;
+    var f = s.PensionFund;
+    var netRealEstate = Math.Max(0, w.RealEstateTaxValue - w.MortgageDebt);
+    var totalCurrentNetWealth = w.CashSavings + w.InvestedPortfolio + netRealEstate;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Profil du ménage, Fortune privée &amp; Autres revenus</h1>
+        <p>Définissez votre situation familiale, votre patrimoine financier et immobilier ainsi que vos autres sources de revenus à la retraite</p>
+    </div>
+</div>
+
+@* Profil du ménage *@
+<section class="card">
+    <h2>1. Profil du ménage &amp; Horizon de vie</h2>
+    <div class="grid-3">
+        <NumberInputField Label="Âge actuel" Unit="ans" Min="25" Max="72" Step="1" SliderStep="1" ShowSlider="true"
+                          Value="@p.CurrentAge" ValueChanged="v => { p.CurrentAge = (int)Math.Round(v); if (p.RetirementAge < p.CurrentAge) p.RetirementAge = p.CurrentAge; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Âge de retraite souhaité" Unit="ans" Min="58" Max="70" Step="1" SliderStep="1" ShowSlider="true"
+                          HelpText="Anticipation dès 58 ans (LPP) / 63 ans (AVS) ou ajournement jusqu'à 70 ans."
+                          Value="@p.RetirementAge" ValueChanged="v => { p.RetirementAge = (int)Math.Round(v); if (p.LifeExpectancyAge <= p.RetirementAge) p.LifeExpectancyAge = p.RetirementAge + 5; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Horizon / Espérance de vie" Unit="ans" Min="72" Max="100" Step="1" SliderStep="1" ShowSlider="true"
+                          HelpText="Paramètre clé : plus l'horizon est long, plus la rente viagère rattrape le capital."
+                          Value="@p.LifeExpectancyAge" ValueChanged="v => { p.LifeExpectancyAge = (int)Math.Round(v); AppState.Recalculate(); }" />
+
+        <div class="field-group">
+            <label class="field-label" for="maritalSel">État civil fiscal</label>
+            <select id="maritalSel" class="select-input" value="@p.MaritalStatus" @onchange="OnMaritalChanged">
+                <option value="@MaritalStatus.Single">Célibataire / Concubinage (imposition séparée)</option>
+                <option value="@MaritalStatus.Married">Marié(e) / Partenariat enregistré (imposition commune)</option>
+            </select>
+            <div class="field-help">Influence le barème IFD, le splitting cantonal, les franchises fortune et le plafond AVS 150 %.</div>
+        </div>
+
+        <div class="field-group">
+            <label class="field-label" for="churchSel">Confession fiscale (impôt ecclésiastique)</label>
+            <select id="churchSel" class="select-input" value="@p.ChurchTax" @onchange="OnChurchChanged">
+                <option value="@ChurchTaxMode.None">Sans confession / Non assujetti</option>
+                <option value="@ChurchTaxMode.Catholic">Catholique romaine</option>
+                <option value="@ChurchTaxMode.Protestant">Évangélique réformée</option>
+            </select>
+        </div>
+
+        <NumberInputField Label="Enfants à charge" Unit="enf." Min="0" Max="6" Step="1"
+                          Value="@p.DependentChildren" ValueChanged="v => { p.DependentChildren = (int)Math.Round(v); AppState.Recalculate(); }" />
+    </div>
+</section>
+
+@* Fortune financière & Stratégie placement capital *@
+<div class="grid-2">
+    <section class="card">
+        <h2>2. Fortune financière privée (hors 2e/3a)</h2>
+        <p class="small muted" style="margin-bottom:0.85rem;">Patrimoine net actuel total (financier + immo net) : <strong class="num">@SwissFormat.Chf(totalCurrentNetWealth)</strong></p>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <div class="grid-2">
+                <NumberInputField Label="Liquidités / Comptes épargne" Unit="CHF" Min="0" Max="5000000" Step="5000"
+                                  Value="@w.CashSavings" ValueChanged="v => { w.CashSavings = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Taux d'intérêt (imposable)" Unit="%" Min="0" Max="5" Step="0.1"
+                                  Value="@w.CashYieldPct" ValueChanged="v => { w.CashYieldPct = v; AppState.Recalculate(); }" />
+            </div>
+
+            <NumberInputField Label="Portefeuille titres / ETF / 3b libre" Unit="CHF" Min="0" Max="10000000" Step="10000"
+                              Value="@w.InvestedPortfolio" ValueChanged="v => { w.InvestedPortfolio = v; AppState.Recalculate(); }" />
+
+            <div class="grid-2">
+                <NumberInputField Label="Dividendes/intérêts (imposables)" Unit="%" Min="0" Max="6" Step="0.1"
+                                  Value="@w.PortfolioDividendYieldPct" ValueChanged="v => { w.PortfolioDividendYieldPct = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Plus-values (exonérées en CH)" Unit="%" Min="0" Max="8" Step="0.1"
+                                  HelpText="Les gains en capital privés ne sont pas imposés en revenu."
+                                  Value="@w.PortfolioCapitalGainPct" ValueChanged="v => { w.PortfolioCapitalGainPct = v; AppState.Recalculate(); }" />
+            </div>
+
+            <NumberInputField Label="Épargne libre annuelle jusqu'à la retraite" Unit="CHF/an" Min="0" Max="250000" Step="1000"
+                              Value="@w.AnnualSavingsUntilRetirement" ValueChanged="v => { w.AnnualSavingsUntilRetirement = v; AppState.Recalculate(); }" />
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>3. Placement du capital LPP &amp; 3a retiré</h2>
+        <p class="small muted" style="margin-bottom:0.85rem;">Paramétrez le profil de rendement du capital retiré de la prévoyance (séparé entre revenu imposable et gain en capital exonéré) :</p>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <NumberInputField Label="Part dividendes / coupons (imposable revenu)" Unit="%" Min="0" Max="6" Step="0.1" SliderStep="0.1" ShowSlider="true"
+                              HelpText="Ex. 1.5 %–2.2 % pour un portefeuille équilibré ETF/obligations."
+                              Value="@st.WithdrawnCapitalDividendYieldPct" ValueChanged="v => { st.WithdrawnCapitalDividendYieldPct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Part croissance / plus-value (exonérée revenu)" Unit="%" Min="0" Max="7" Step="0.1" SliderStep="0.1" ShowSlider="true"
+                              HelpText="Ex. 2.0 %–3.5 % selon l'allocation actions."
+                              Value="@st.WithdrawnCapitalGrowthYieldPct" ValueChanged="v => { st.WithdrawnCapitalGrowthYieldPct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Frais de gestion / TER annuels" Unit="%" Min="0" Max="2.5" Step="0.05"
+                              HelpText="Ex. 0.20 %–0.35 % en ETF indiciels ; 1.0 %+ en gestion bancaire active."
+                              Value="@st.WithdrawnCapitalFeePct" ValueChanged="v => { st.WithdrawnCapitalFeePct = v; AppState.Recalculate(); }" />
+
+            <div class="alert alert-green">
+                <strong>Rendement net total du capital LPP réinvesti :</strong>
+                <span class="num">@SwissFormat.Pct(Math.Max(0, st.WithdrawnCapitalDividendYieldPct + st.WithdrawnCapitalGrowthYieldPct - st.WithdrawnCapitalFeePct), 2) / an</span>
+                (dont <b class="num">@SwissFormat.Pct(st.WithdrawnCapitalDividendYieldPct, 1)</b> soumis à l'impôt sur le revenu).
+            </div>
+        </div>
+    </section>
+</div>
+
+@* Immobilier & Hypothèque *@
+<section class="card">
+    <h2>4. Immobilier privé, Hypothèque &amp; Valeur locative</h2>
+    <div class="grid-3">
+        <NumberInputField Label="Valeur fiscale immobilière" Unit="CHF" Min="0" Max="10000000" Step="25000"
+                          HelpText="Prise en compte dans la fortune imposable (net de la dette hypothécaire)."
+                          Value="@w.RealEstateTaxValue" ValueChanged="v => { w.RealEstateTaxValue = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Dette hypothécaire" Unit="CHF" Min="0" Max="8000000" Step="25000"
+                          HelpText="Déductible de la fortune imposable."
+                          Value="@w.MortgageDebt" ValueChanged="v => { w.MortgageDebt = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Taux hypothécaire moyen" Unit="%" Min="0" Max="6" Step="0.05"
+                          HelpText="Intérêts passifs déductibles du revenu imposable (sauf abolition valeur locative)."
+                          Value="@w.MortgageInterestRatePct" ValueChanged="v => { w.MortgageInterestRatePct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Valeur locative annuelle" Unit="CHF/an" Min="0" Max="150000" Step="1000"
+                          Value="@w.ImputedRentalValue" ValueChanged="v => { w.ImputedRentalValue = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Forfait frais d'entretien déductible" Unit="%" Min="0" Max="35" Step="1"
+                          HelpText="Généralement 10 % (< 10 ans) ou 20 % (> 10 ans) de la valeur locative."
+                          Value="@w.PropertyMaintenanceDeductionPct" ValueChanged="v => { w.PropertyMaintenanceDeductionPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Amortissement hypothécaire via capital retiré" Unit="CHF" Min="0" Max="3000000" Step="25000"
+                          HelpText="Réduit vos charges d'intérêts annuelles (et votre déduction fiscale d'intérêts)."
+                          Value="@st.MortgagePaydownFromCapital" ValueChanged="v => { st.MortgagePaydownFromCapital = v; AppState.Recalculate(); }" />
+    </div>
+
+    <div style="margin-top:0.9rem;">
+        <label class="toggle-row">
+            <div>
+                <div style="font-weight:650;">Simuler l'abolition de la valeur locative (réforme fédérale)</div>
+                <div class="small muted">Supprime l'imposition de la valeur locative ainsi que les déductions d'entretien et d'intérêts hypothécaires privés</div>
+            </div>
+            <input type="checkbox" checked="@w.AbolishImputedRentalValue" @onchange="e => { w.AbolishImputedRentalValue = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+        </label>
+    </div>
+</section>
+
+@* Autres revenus à la retraite *@
+<section class="card">
+    <h2>5. Autres revenus à la retraite &amp; Prévoyance du conjoint</h2>
+    <div class="grid-3">
+        <NumberInputField Label="Revenus locatifs nets (immeuble rendement)" Unit="CHF/an" Min="0" Max="300000" Step="1000"
+                          Value="@w.OtherRentalNetIncome" ValueChanged="v => { w.OtherRentalNetIncome = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Activité lucrative résiduelle / conseil" Unit="CHF/an" Min="0" Max="200000" Step="1000"
+                          Value="@w.PartTimeWorkIncome" ValueChanged="v => { w.PartTimeWorkIncome = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Âge de fin de l'activité résiduelle" Unit="ans" Min="60" Max="85" Step="1"
+                          Value="@w.PartTimeWorkUntilAge" ValueChanged="v => { w.PartTimeWorkUntilAge = (int)Math.Round(v); AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Autres rentes imposables (étrangère, 3b, etc.)" Unit="CHF/an" Min="0" Max="200000" Step="1000"
+                          Value="@w.OtherAnnualAnnuities" ValueChanged="v => { w.OtherAnnualAnnuities = v; AppState.Recalculate(); }" />
+
+        @if (p.MaritalStatus == MaritalStatus.Married)
+        {
+            <NumberInputField Label="Rente LPP annuelle du conjoint" Unit="CHF/an" Min="0" Max="200000" Step="1000"
+                              Value="@f.SpouseAnnualLppAnnuity" ValueChanged="v => { f.SpouseAnnualLppAnnuity = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Capital LPP retiré par le conjoint" Unit="CHF" Min="0" Max="3000000" Step="10000"
+                              Value="@f.SpouseLppCapitalWithdrawn" ValueChanged="v => { f.SpouseLppCapitalWithdrawn = v; AppState.Recalculate(); }" />
+        }
+    </div>
+</section>
+
+@code {
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+
+    private void OnMaritalChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<MaritalStatus>(e.Value?.ToString(), out var status))
+        {
+            AppState.CurrentScenario.Profile.MaritalStatus = status;
+            AppState.Recalculate();
+        }
+    }
+
+    private void OnChurchChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ChurchTaxMode>(e.Value?.ToString(), out var mode))
+        {
+            AppState.CurrentScenario.Profile.ChurchTax = mode;
+            AppState.Recalculate();
+        }
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}

@@ -1,0 +1,92 @@
+@using System.Globalization
+
+<div class="chart-card">
+    <div class="chart-header">
+        <div>
+            <h3>Charge fiscale cumulée selon le mix Capital / Rente</h3>
+            <p class="muted small">Décomposition sur toute la retraite : impôt unique retrait capital + impôt revenu cumulé + impôt fortune cumulé</p>
+        </div>
+        <div class="chart-legend">
+            <span class="legend-item"><span class="dot" style="background:var(--accent-red)"></span>Impôt retrait capital</span>
+            <span class="legend-item"><span class="dot" style="background:var(--accent-blue)"></span>Impôt revenu cumulé</span>
+            <span class="legend-item"><span class="dot" style="background:var(--accent-amber)"></span>Impôt fortune cumulé</span>
+        </div>
+    </div>
+
+    @if (Points.Count > 0)
+    {
+        <div class="svg-wrap">
+            <svg viewBox="0 0 680 270" class="responsive-svg" role="img" aria-label="Impôts cumulés par pourcentage de capital">
+                @{
+                    const double left = 64, right = 660, top = 22, bottom = 228;
+                    var width = right - left;
+                    var height = bottom - top;
+                    var maxTax = Math.Max(10_000.0, Points.Max(p => p.TotalLifetimeTaxes) * 1.12);
+                    var n = Points.Count;
+                    var slotW = width / Math.Max(1, n);
+                    var barW = Math.Clamp(slotW * 0.68, 8, 28);
+
+                    double MapY(double v) => bottom - Math.Clamp(v, 0, maxTax) / maxTax * height;
+                }
+
+                @for (int g = 0; g <= 4; g++)
+                {
+                    var yVal = maxTax * g / 4.0;
+                    var yPos = MapY(yVal);
+                    <g>
+                        <line x1="@F(left)" y1="@F(yPos)" x2="@F(right)" y2="@F(yPos)" class="chart-grid" />
+                        <text x="@F(left - 8)" y="@F(yPos + 4)" text-anchor="end" class="chart-axis-label">@SwissFormat.ChfCompact(yVal)</text>
+                    </g>
+                }
+
+                @for (int i = 0; i < n; i++)
+                {
+                    var pt = Points[i];
+                    var cx = left + slotW * (i + 0.5);
+                    var x = cx - barW / 2.0;
+
+                    var hInc = pt.CumulativeIncomeTax / maxTax * height;
+                    var hWlt = pt.CumulativeWealthTax / maxTax * height;
+                    var hCap = pt.CapitalWithdrawalTax / maxTax * height;
+
+                    var yInc = bottom - hInc;
+                    var yWlt = yInc - hWlt;
+                    var yCap = yWlt - hCap;
+
+                    var isSelected = Math.Abs(pt.CapitalSharePct - SelectedCapitalPct) < 2.6;
+                    var isOptimal = Math.Abs(pt.CapitalSharePct - OptimalCapitalPct) < 2.6;
+
+                    <g style="cursor:pointer" @onclick="() => OnSelectCapitalPct.InvokeAsync(pt.CapitalSharePct)">
+                        <title>@($"{pt.CapitalSharePct:0} % Capital : Total impôts {SwissFormat.Chf(pt.TotalLifetimeTaxes)} (Retrait {SwissFormat.Chf(pt.CapitalWithdrawalTax)}, Revenu {SwissFormat.Chf(pt.CumulativeIncomeTax)}, Fortune {SwissFormat.Chf(pt.CumulativeWealthTax)})")</title>
+                        @if (isSelected)
+                        {
+                            <rect x="@F(x - 3)" y="@F(top)" width="@F(barW + 6)" height="@F(height)" rx="4" fill="var(--accent-red)" opacity="0.12" />
+                        }
+                        <rect x="@F(x)" y="@F(yInc)" width="@F(barW)" height="@F(Math.Max(0, hInc))" fill="var(--accent-blue)" opacity="@(isSelected ? "1" : "0.82")" />
+                        <rect x="@F(x)" y="@F(yWlt)" width="@F(barW)" height="@F(Math.Max(0, hWlt))" fill="var(--accent-amber)" opacity="@(isSelected ? "1" : "0.85")" />
+                        <rect x="@F(x)" y="@F(yCap)" width="@F(barW)" height="@F(Math.Max(0, hCap))" rx="2" fill="var(--accent-red)" opacity="@(isSelected ? "1" : "0.88")" />
+
+                        @if (isOptimal)
+                        {
+                            <g><text x="@F(cx)" y="@F(Math.Max(14, yCap - 6))" text-anchor="middle" class="chart-callout" fill="var(--accent-green)">★ Opt.</text></g>
+                        }
+                        @if (i == 0 || i == n - 1 || pt.CapitalSharePct % 20 == 0 || isSelected)
+                        {
+                            <g><text x="@F(cx)" y="@F(bottom + 18)" text-anchor="middle" class="chart-axis-label @(isSelected ? "bold-label" : "")">@($"{pt.CapitalSharePct:0}%")</text></g>
+                        }
+                    </g>
+                }
+                <text x="@F((left + right) / 2.0)" y="264" text-anchor="middle" class="chart-axis-label">Part du capital LPP retirée en capital (cliquer sur une barre pour sélectionner)</text>
+            </svg>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<MixSweepPoint> Points { get; set; } = new();
+    [Parameter] public double SelectedCapitalPct { get; set; }
+    [Parameter] public double OptimalCapitalPct { get; set; }
+    [Parameter] public EventCallback<double> OnSelectCapitalPct { get; set; }
+
+    private static string F(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,26 @@
+{
+  "name": "PrévoyanceCH — Retraite & Fiscalité Suisse",
+  "short_name": "PrévoyanceCH",
+  "description": "Modélisation de la prévoyance en Suisse : besoins à la retraite, choix rente vs capital vs mix, impôt revenu, impôt fortune et fiscalité par canton.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F7FA",
+  "theme_color": "#C8102E",
+  "lang": "fr-CH",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}

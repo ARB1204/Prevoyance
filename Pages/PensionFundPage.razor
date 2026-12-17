@@ -1,0 +1,250 @@
+@page "/caisse"
+@inject AppStateService AppState
+@inject PensionFundCatalog FundCatalog
+@implements IDisposable
+
+<PageTitle>Caisse de pension (LPP) &amp; Piliers — PrévoyanceCH</PageTitle>
+
+@{
+    var s = AppState.CurrentScenario;
+    var f = s.PensionFund;
+    var p = s.Pillars1And3;
+    var mix = AppState.Report.SelectedMix;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Caisse de pension (2e pilier), AVS &amp; 3e pilier</h1>
+        <p>Exposez et ajustez tous les paramètres réglementaires de votre certificat LPP ainsi que vos 1er et 3e piliers</p>
+    </div>
+</div>
+
+@* Presets de caisses de pension *@
+<section class="card">
+    <h2>Profil réglementaire de la caisse de pension</h2>
+    <p class="small muted" style="margin-bottom:0.75rem;">Choisissez un modèle type puis ajustez librement chaque paramètre selon votre certificat de prévoyance :</p>
+    <div class="chip-row" style="margin-bottom:0.85rem;">
+        @foreach (var preset in FundCatalog.GetPresets())
+        {
+            <button type="button"
+                    class="chip @(f.PresetId == preset.PresetId ? "active" : "")"
+                    @onclick="() => AppState.ApplyPensionFundPreset(preset.PresetId)">
+                @preset.FundName
+            </button>
+        }
+    </div>
+    <div class="alert alert-blue">@f.Description</div>
+</section>
+
+<section class="grid-4">
+    <div class="kpi-card kpi-accent-blue">
+        <div class="kpi-label">Avoir LPP projeté à @s.Profile.RetirementAge ans</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.ProjectedLppTotalAtRetirement)</div>
+        <div class="kpi-sub">Oblig. @SwissFormat.ChfCompact(mix.ProjectedLppMandatoryAtRetirement) · Surobl. @SwissFormat.ChfCompact(mix.ProjectedLppExtraAtRetirement)</div>
+    </div>
+    <div class="kpi-card kpi-accent-red">
+        <div class="kpi-label">Taux de conversion effectif (@s.Profile.RetirementAge ans)</div>
+        <div class="kpi-value num">@SwissFormat.Pct(mix.EffectiveConversionRatePct, 2)</div>
+        <div class="kpi-sub">Rente 100 % : @SwissFormat.Chf(AppState.Report.FullAnnuity.AnnualLppAnnuityAtRetirement) / an</div>
+    </div>
+    <div class="kpi-card kpi-accent-green">
+        <div class="kpi-label">Rente AVS annuelle à @s.Profile.RetirementAge ans</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.AnnualAvsAtRetirement)</div>
+        <div class="kpi-sub">@(p.Include13thAvsPayout ? "Inclut la 13e rente AVS" : "Sur 12 mensualités")</div>
+    </div>
+    <div class="kpi-card kpi-accent-amber">
+        <div class="kpi-label">Capital 3e pilier A projeté</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.ProjectedPillar3aAtRetirement)</div>
+        <div class="kpi-sub">@p.Pillar3aAccountCount compte(s) 3a pour échelonner</div>
+    </div>
+</section>
+
+@* Avoirs et Salaire assuré *@
+<section class="card">
+    <h2>1. Avoir de vieillesse, salaire assuré &amp; bonifications LPP</h2>
+    <div class="grid-3">
+        <NumberInputField Label="Avoir obligatoire LPP actuel" Unit="CHF" Min="0" Max="5000000" Step="5000"
+                          HelpText="Indiqué sur votre certificat de caisse de pension (part LPP)."
+                          Value="@f.CurrentMandatoryBalance" ValueChanged="v => { f.CurrentMandatoryBalance = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Avoir surobligatoire actuel" Unit="CHF" Min="0" Max="5000000" Step="5000"
+                          HelpText="Part excédant le minimum LPP, souvent convertie à un taux inférieur."
+                          Value="@f.CurrentExtraMandatoryBalance" ValueChanged="v => { f.CurrentExtraMandatoryBalance = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Taux d'intérêt moyen projeté" Unit="%" Min="0" Max="7" Step="0.25" SliderStep="0.25" ShowSlider="true"
+                          HelpText="Taux rémunérant l'avoir jusqu'à la retraite (min légal LPP 1.25 %)."
+                          Value="@f.ProjectedInterestRatePct" ValueChanged="v => { f.ProjectedInterestRatePct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Salaire annuel brut" Unit="CHF" Min="0" Max="1000000" Step="5000"
+                          Value="@f.AnnualGrossSalary" ValueChanged="v => { f.AnnualGrossSalary = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Déduction de coordination" Unit="CHF" Min="0" Max="40000" Step="500"
+                          HelpText="Standard LPP 2025/2026 : CHF 26'460 (souvent réduite ou nulle dans les plans étendus)."
+                          Value="@f.CoordinationDeduction" ValueChanged="v => { f.CoordinationDeduction = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Plafond salaire assuré" Unit="CHF" Min="26460" Max="900000" Step="5000"
+                          Badge="@($"Assuré : {SwissFormat.ChfCompact(f.EffectiveInsuredSalary)}")"
+                          HelpText="CHF 90'720 en minimum LPP ; jusqu'à CHF 882'000 en plan cadre."
+                          Value="@f.MaxInsuredSalary" ValueChanged="v => { f.MaxInsuredSalary = v; AppState.Recalculate(); }" />
+    </div>
+
+    <div style="margin-top:1rem;">
+        <label class="toggle-row" style="margin-bottom:0.85rem;">
+            <div>
+                <div style="font-weight:650;">Saisir manuellement le salaire assuré LPP exact</div>
+                <div class="small muted">Utile si votre caisse applique une formule spécifique (ex. % temps partiel)</div>
+            </div>
+            <input type="checkbox" checked="@f.UseCustomInsuredSalary" @onchange="e => { f.UseCustomInsuredSalary = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+        </label>
+        @if (f.UseCustomInsuredSalary)
+        {
+            <div style="max-width:360px; margin-bottom:0.85rem;">
+                <NumberInputField Label="Salaire assuré LPP manuel" Unit="CHF" Min="0" Max="900000" Step="1000"
+                                  Value="@f.CustomInsuredSalary" ValueChanged="v => { f.CustomInsuredSalary = v; AppState.Recalculate(); }" />
+            </div>
+        }
+    </div>
+
+    <h3 style="margin:1rem 0 0.6rem;">Taux de bonifications de vieillesse (% du salaire assuré, employé + employeur)</h3>
+    <div class="grid-4">
+        <NumberInputField Label="25–34 ans" Unit="%" Min="0" Max="35" Step="0.5" Value="@f.CreditRate25To34Pct" ValueChanged="v => { f.CreditRate25To34Pct = v; AppState.Recalculate(); }" />
+        <NumberInputField Label="35–44 ans" Unit="%" Min="0" Max="35" Step="0.5" Value="@f.CreditRate35To44Pct" ValueChanged="v => { f.CreditRate35To44Pct = v; AppState.Recalculate(); }" />
+        <NumberInputField Label="45–54 ans" Unit="%" Min="0" Max="35" Step="0.5" Value="@f.CreditRate45To54Pct" ValueChanged="v => { f.CreditRate45To54Pct = v; AppState.Recalculate(); }" />
+        <NumberInputField Label="55–65 ans" Unit="%" Min="0" Max="35" Step="0.5" Value="@f.CreditRate55PlusPct" ValueChanged="v => { f.CreditRate55PlusPct = v; AppState.Recalculate(); }" />
+    </div>
+</section>
+
+@* Taux de conversion, règles de retrait et rachats *@
+<section class="card">
+    <h2>2. Taux de conversion, limites de retrait &amp; rachats LPP</h2>
+    <div class="chip-row" style="margin-bottom:1rem;">
+        <button type="button" class="chip @(f.ConversionMode == ConversionRateMode.SplitMandatoryExtra ? "active" : "")"
+                @onclick="() => { f.ConversionMode = ConversionRateMode.SplitMandatoryExtra; AppState.Recalculate(); }">
+            Taux séparés (Obligatoire / Surobligatoire)
+        </button>
+        <button type="button" class="chip @(f.ConversionMode == ConversionRateMode.Enveloping ? "active" : "")"
+                @onclick="() => { f.ConversionMode = ConversionRateMode.Enveloping; AppState.Recalculate(); }">
+            Taux enveloppant unique
+        </button>
+    </div>
+
+    <div class="grid-3">
+        @if (f.ConversionMode == ConversionRateMode.Enveloping)
+        {
+            <NumberInputField Label="Taux de conversion enveloppant à 65 ans" Unit="%" Min="3" Max="8" Step="0.05" SliderStep="0.05" ShowSlider="true"
+                              Value="@f.EnvelopingConversionRateAt65Pct" ValueChanged="v => { f.EnvelopingConversionRateAt65Pct = v; AppState.Recalculate(); }" />
+        }
+        else
+        {
+            <NumberInputField Label="Taux obligatoire LPP à 65 ans" Unit="%" Min="4" Max="8" Step="0.05"
+                              HelpText="Minimum légal actuel : 6.80 %."
+                              Value="@f.MandatoryConversionRateAt65Pct" ValueChanged="v => { f.MandatoryConversionRateAt65Pct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Taux surobligatoire à 65 ans" Unit="%" Min="3" Max="7" Step="0.05" SliderStep="0.05" ShowSlider="true"
+                              HelpText="En retrait partiel, le simulateur prélève d'abord le surobligatoire."
+                              Value="@f.ExtraMandatoryConversionRateAt65Pct" ValueChanged="v => { f.ExtraMandatoryConversionRateAt65Pct = v; AppState.Recalculate(); }" />
+        }
+
+        <NumberInputField Label="Part maximale retirable en capital" Unit="%" Min="25" Max="100" Step="5" SliderStep="5" ShowSlider="true"
+                          HelpText="Minimum légal LPP : 25 %. Certaines caisses publiques limitent à 50 %."
+                          Value="@f.MaxCapitalWithdrawalPct" ValueChanged="v => { f.MaxCapitalWithdrawalPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Réduction retraite anticipée (par an)" Unit="pts %" Min="0" Max="0.6" Step="0.02"
+                          Value="@f.EarlyRetirementPenaltyPerYearPct" ValueChanged="v => { f.EarlyRetirementPenaltyPerYearPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Majoration retraite ajournée (par an)" Unit="pts %" Min="0" Max="0.6" Step="0.02"
+                          Value="@f.DeferredRetirementBonusPerYearPct" ValueChanged="v => { f.DeferredRetirementBonusPerYearPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Indexation annuelle de la rente LPP" Unit="%" Min="0" Max="3" Step="0.1"
+                          HelpText="La plupart des caisses suisses n'indexent pas les rentes (0 %)."
+                          Value="@f.AnnuityIndexationPct" ValueChanged="v => { f.AnnuityIndexationPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Rente de conjoint survivant" Unit="%" Min="0" Max="100" Step="5"
+                          Value="@f.SurvivorAnnuityPct" ValueChanged="v => { f.SurvivorAnnuityPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Rachat LPP annuel envisagé" Unit="CHF/an" Min="0" Max="200000" Step="2500"
+                          HelpText="@($"Taux marginal actuel estimé : {SwissFormat.Pct(AppState.Report.PreRetirementMarginalTaxRatePct, 1)}")"
+                          Value="@f.PlannedAnnualBuyIn" ValueChanged="v => { f.PlannedAnnualBuyIn = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Nombre d'années de rachat" Unit="ans" Min="0" Max="15" Step="1"
+                          Badge="@(mix.EstimatedBuyInTaxSaving > 0 ? $"Éco. impôt ~{SwissFormat.ChfCompact(mix.EstimatedBuyInTaxSaving)}" : null)"
+                          HelpText="Respecter le délai légal de 3 ans avant un retrait en capital."
+                          Value="@f.BuyInYears" ValueChanged="v => { f.BuyInYears = (int)Math.Round(v); AppState.Recalculate(); }" />
+    </div>
+</section>
+
+@* 1er et 3e piliers *@
+<div class="grid-2">
+    <section class="card">
+        <h2>3. 1er Pilier — AVS (barèmes 2025/2026)</h2>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <label class="toggle-row">
+                <div>
+                    <div style="font-weight:650;">Inclure la 13e rente AVS (+8.33 %)</div>
+                    <div class="small muted">Entrée en vigueur dès décembre 2026</div>
+                </div>
+                <input type="checkbox" checked="@p.Include13thAvsPayout" @onchange="e => { p.Include13thAvsPayout = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+            </label>
+
+            <label class="toggle-row">
+                <div>
+                    <div style="font-weight:650;">Saisir le montant mensuel AVS exact (extrait CI)</div>
+                    <div class="small muted">Sinon calculé selon l'échelle 44 (CHF 1'260 à 2'520/mois)</div>
+                </div>
+                <input type="checkbox" checked="@p.UseCustomAvsAmount" @onchange="e => { p.UseCustomAvsAmount = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+            </label>
+
+            @if (p.UseCustomAvsAmount)
+            {
+                <NumberInputField Label="Rente AVS mensuelle (hors 13e)" Unit="CHF/mois" Min="0" Max="2520" Step="50"
+                                  Value="@p.CustomAvsMonthlySingle" ValueChanged="v => { p.CustomAvsMonthlySingle = v; AppState.Recalculate(); }" />
+            }
+            else
+            {
+                <NumberInputField Label="Années de cotisation AVS (sur 44)" Unit="ans" Min="1" Max="44" Step="1"
+                                  Value="@p.AvsContributionYears" ValueChanged="v => { p.AvsContributionYears = (int)Math.Round(v); AppState.Recalculate(); }" />
+                <NumberInputField Label="Revenu annuel moyen déterminant AVS" Unit="CHF" Min="15120" Max="150000" Step="2000"
+                                  HelpText="La rente maximale est atteinte dès CHF 90'720 de revenu moyen déterminant."
+                                  Value="@p.AvsAverageDeterminantIncome" ValueChanged="v => { p.AvsAverageDeterminantIncome = v; AppState.Recalculate(); }" />
+            }
+
+            @if (s.Profile.MaritalStatus == MaritalStatus.Married)
+            {
+                <NumberInputField Label="Rente AVS mensuelle estimée du conjoint" Unit="CHF/mois" Min="0" Max="2520" Step="50"
+                                  HelpText="Plafonnement automatique du couple marié à 150 % (CHF 3'780/mois hors 13e)."
+                                  Value="@p.SpouseAvsMonthlyEstimated" ValueChanged="v => { p.SpouseAvsMonthlyEstimated = v; AppState.Recalculate(); }" />
+            }
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>4. 3e Pilier lié (3a)</h2>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <NumberInputField Label="Avoir 3a actuel (tous comptes)" Unit="CHF" Min="0" Max="1000000" Step="5000"
+                              Value="@p.Pillar3aCurrentBalance" ValueChanged="v => { p.Pillar3aCurrentBalance = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Cotisation annuelle 3a jusqu'à la retraite" Unit="CHF/an" Min="0" Max="36288" Step="250"
+                              HelpText="Plafond 2025/2026 : CHF 7'258 (salarié avec LPP) / CHF 36'288 (indépendant sans LPP)."
+                              Value="@p.Pillar3aAnnualContribution" ValueChanged="v => { p.Pillar3aAnnualContribution = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Rendement annuel attendu sur le 3a" Unit="%" Min="0" Max="8" Step="0.25" SliderStep="0.25" ShowSlider="true"
+                              Value="@p.Pillar3aExpectedReturnPct" ValueChanged="v => { p.Pillar3aExpectedReturnPct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Nombre de comptes 3a distincts" Unit="comptes" Min="1" Max="5" Step="1"
+                              HelpText="Permet d'échelonner les retraits sur plusieurs années fiscales dès 60 ans."
+                              Value="@p.Pillar3aAccountCount" ValueChanged="v => { p.Pillar3aAccountCount = (int)Math.Round(v); AppState.Recalculate(); }" />
+
+            @if (s.Profile.MaritalStatus == MaritalStatus.Married)
+            {
+                <NumberInputField Label="Avoir 3a estimé du conjoint à la retraite" Unit="CHF" Min="0" Max="1000000" Step="5000"
+                                  Value="@p.SpousePillar3aAtRetirement" ValueChanged="v => { p.SpousePillar3aAtRetirement = v; AppState.Recalculate(); }" />
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}

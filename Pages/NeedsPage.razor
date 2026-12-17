@@ -1,0 +1,201 @@
+@page "/besoins"
+@inject AppStateService AppState
+@implements IDisposable
+
+<PageTitle>Besoins à la retraite — PrévoyanceCH</PageTitle>
+
+@{
+    var s = AppState.CurrentScenario;
+    var n = s.Needs;
+    var mix = AppState.Report.SelectedMix;
+    var yearsToRetire = Math.Max(0, s.Profile.RetirementAge - s.Profile.CurrentAge);
+    var inflFactor = Math.Pow(1.0 + n.GeneralInflationPct / 100.0, yearsToRetire);
+    var baseMonthlyToday = n.Mode == NeedsModelMode.DetailedBudget
+        ? n.DetailedMonthlyTotal
+        : s.Profile.CurrentNetHouseholdIncomeAnnual * (n.ReplacementRatePct / 100.0) * 0.85 / 12.0;
+    var baseMonthlyAtRetire = baseMonthlyToday * inflFactor;
+    var fixedMonthlyAtRetire = (n.Mode == NeedsModelMode.DetailedBudget ? n.FixedMonthlyExpenses : baseMonthlyToday * 0.65) * inflFactor;
+    var guaranteedMonthlyAnnuities = (mix.AnnualAvsAtRetirement + mix.AnnualLppAnnuityAtRetirement
+        + (s.Profile.MaritalStatus == MaritalStatus.Married ? s.PensionFund.SpouseAnnualLppAnnuity : 0)
+        + s.WealthAndIncome.OtherAnnualAnnuities) / 12.0;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Modélisation des besoins en revenu à la retraite</h1>
+        <p>Estimez votre budget de vie hors impôts (les impôts revenu et fortune sont calculés automatiquement par le moteur fiscal)</p>
+    </div>
+    <div class="chip-row">
+        <button type="button" class="chip @(n.Mode == NeedsModelMode.DetailedBudget ? "active" : "")"
+                @onclick="() => SetMode(NeedsModelMode.DetailedBudget)">
+            Budget détaillé par postes
+        </button>
+        <button type="button" class="chip @(n.Mode == NeedsModelMode.ReplacementRate ? "active" : "")"
+                @onclick="() => SetMode(NeedsModelMode.ReplacementRate)">
+            Taux de remplacement
+        </button>
+    </div>
+</div>
+
+<section class="grid-4">
+    <div class="kpi-card kpi-accent-blue">
+        <div class="kpi-label">Besoin mensuel (valeur aujourd'hui)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(baseMonthlyToday)</div>
+        <div class="kpi-sub">Soit @SwissFormat.Chf(baseMonthlyToday * 12) / an hors impôts</div>
+    </div>
+    <div class="kpi-card kpi-accent-red">
+        <div class="kpi-label">Besoin mensuel à @s.Profile.RetirementAge ans (indexé)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(baseMonthlyAtRetire)</div>
+        <div class="kpi-sub">Avec inflation @SwissFormat.Pct(n.GeneralInflationPct, 1) sur @yearsToRetire ans</div>
+    </div>
+    <div class="kpi-card kpi-accent-amber">
+        <div class="kpi-label">Charges fixes mensuelles (an 1)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(fixedMonthlyAtRetire)</div>
+        <div class="kpi-sub">Logement + LAMal + Alimentation</div>
+    </div>
+    <div class="kpi-card kpi-accent-green">
+        <div class="kpi-label">Rentes garanties brutes / mois (Mix actuel)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(guaranteedMonthlyAnnuities)</div>
+        <div class="kpi-sub">Couvre @SwissFormat.Pct(fixedMonthlyAtRetire > 0 ? guaranteedMonthlyAnnuities / fixedMonthlyAtRetire * 100 : 100, 0) des charges fixes</div>
+    </div>
+</section>
+
+@if (n.Mode == NeedsModelMode.DetailedBudget)
+{
+    <div class="grid-2">
+        <section class="card">
+            <h2>Postes de dépenses mensuels (CHF aujourd'hui)</h2>
+            <div style="display:flex; flex-direction:column; gap:1rem;">
+                <NumberInputField Label="Logement (loyer, charges PPE, intérêts, entretien courant)"
+                                  Unit="CHF/mois" Min="0" Max="10000" Step="50" SliderStep="50" ShowSlider="true"
+                                  Value="@n.HousingMonthly" ValueChanged="v => { n.HousingMonthly = v; AppState.Recalculate(); }" />
+
+                <NumberInputField Label="Assurance maladie (LAMal, complémentaires, franchise/soins)"
+                                  Unit="CHF/mois" Min="0" Max="4000" Step="25" SliderStep="25" ShowSlider="true"
+                                  Value="@n.HealthInsuranceMonthly" ValueChanged="v => { n.HealthInsuranceMonthly = v; AppState.Recalculate(); }" />
+
+                <NumberInputField Label="Alimentation, ménage, télécommunications, assurances"
+                                  Unit="CHF/mois" Min="0" Max="5000" Step="50" SliderStep="50" ShowSlider="true"
+                                  Value="@n.FoodHouseholdMonthly" ValueChanged="v => { n.FoodHouseholdMonthly = v; AppState.Recalculate(); }" />
+
+                <NumberInputField Label="Mobilité (transports publics AG/demi-tarif, voiture)"
+                                  Unit="CHF/mois" Min="0" Max="3000" Step="25" SliderStep="25" ShowSlider="true"
+                                  Value="@n.MobilityMonthly" ValueChanged="v => { n.MobilityMonthly = v; AppState.Recalculate(); }" />
+
+                <NumberInputField Label="Loisirs, voyages, culture, restaurants"
+                                  Unit="CHF/mois" Min="0" Max="6000" Step="50" SliderStep="50" ShowSlider="true"
+                                  Value="@n.LeisureTravelMonthly" ValueChanged="v => { n.LeisureTravelMonthly = v; AppState.Recalculate(); }" />
+
+                <NumberInputField Label="Autres dépenses (habillement, cadeaux, imprévus)"
+                                  Unit="CHF/mois" Min="0" Max="5000" Step="50" SliderStep="50" ShowSlider="true"
+                                  Value="@n.OtherExpensesMonthly" ValueChanged="v => { n.OtherExpensesMonthly = v; AppState.Recalculate(); }" />
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Structure de votre budget retraite</h2>
+            <p class="small muted" style="margin-bottom:1rem;">Répartition des @SwissFormat.Chf(n.DetailedMonthlyTotal)/mois en valeur actuelle :</p>
+
+            @{
+                var total = Math.Max(1.0, n.DetailedMonthlyTotal);
+                var items = new (string Name, double Val, string Color)[]
+                {
+                    ("Logement & charges", n.HousingMonthly, "#1D4ED8"),
+                    ("Santé & LAMal", n.HealthInsuranceMonthly, "#C8102E"),
+                    ("Alimentation & ménage", n.FoodHouseholdMonthly, "#059669"),
+                    ("Mobilité", n.MobilityMonthly, "#0EA5E9"),
+                    ("Loisirs & voyages", n.LeisureTravelMonthly, "#D97706"),
+                    ("Autres & imprévus", n.OtherExpensesMonthly, "#64748B")
+                };
+            }
+
+            @foreach (var item in items)
+            {
+                var pct = item.Val / total * 100.0;
+                <div class="budget-bar-row">
+                    <div class="budget-bar-head">
+                        <span>@item.Name</span>
+                        <span class="num"><strong>@SwissFormat.Chf(item.Val)</strong> <span class="muted">(@SwissFormat.Pct(pct, 0))</span></span>
+                    </div>
+                    <div class="budget-bar-track">
+                        <div class="budget-bar-fill" style="width:@pct.ToString("0.0", CultureInfo.InvariantCulture)%; background:@item.Color"></div>
+                    </div>
+                </div>
+            }
+
+            <div class="alert alert-blue" style="margin-top:1rem;">
+                <strong>Besoin brut équivalent avec impôts (an 1) :</strong><br />
+                Besoins de vie <b class="num">@SwissFormat.Chf(mix.FirstYearLivingNeeds)</b> + Impôt revenu <b class="num">@SwissFormat.Chf(mix.FirstYearIncomeTax)</b> + Impôt fortune <b class="num">@SwissFormat.Chf(mix.FirstYearWealthTax)</b> = <strong class="num">@SwissFormat.Chf(mix.FirstYearLivingNeeds + mix.FirstYearIncomeTax + mix.FirstYearWealthTax) / an</strong> (soit <b class="num">@SwissFormat.Chf((mix.FirstYearLivingNeeds + mix.FirstYearIncomeTax + mix.FirstYearWealthTax) / 12.0) / mois</b>).
+            </div>
+        </section>
+    </div>
+}
+else
+{
+    <section class="card">
+        <h2>Approche par taux de remplacement</h2>
+        <div class="grid-2">
+            <NumberInputField Label="Revenu net annuel actuel du ménage"
+                              Unit="CHF/an" Min="30000" Max="600000" Step="5000"
+                              HelpText="Revenu net avant impôts (ou salaire net sur certificat de salaire)."
+                              Value="@s.Profile.CurrentNetHouseholdIncomeAnnual"
+                              ValueChanged="v => { s.Profile.CurrentNetHouseholdIncomeAnnual = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Taux de remplacement cible"
+                              Unit="%" Min="40" Max="110" Step="1" SliderStep="1" ShowSlider="true"
+                              HelpText="En Suisse, on vise souvent 70 % à 80 % du dernier revenu (fin des cotisations sociales et épargne 3a)."
+                              Value="@n.ReplacementRatePct"
+                              ValueChanged="v => { n.ReplacementRatePct = v; AppState.Recalculate(); }" />
+        </div>
+    </section>
+}
+
+<section class="card">
+    <h2>Inflation &amp; Évolution des dépenses selon les phases de retraite</h2>
+    <div class="grid-2" style="margin-bottom:1rem;">
+        <NumberInputField Label="Inflation annuelle générale"
+                          Unit="%" Min="0" Max="5" Step="0.1" SliderStep="0.1" ShowSlider="true"
+                          HelpText="Impacte les besoins de vie chaque année (la rente AVS suit ~50 % de l'inflation, la rente LPP souvent 0 %)."
+                          Value="@n.GeneralInflationPct"
+                          ValueChanged="v => { n.GeneralInflationPct = v; AppState.Recalculate(); }" />
+
+        <label class="toggle-row" style="align-self:end;">
+            <div>
+                <div style="font-weight:650;">Moduler les dépenses par phase de vie</div>
+                <div class="small muted">Go-Go (actif), Slow-Go (calme), No-Go (soins/aide)</div>
+            </div>
+            <input type="checkbox" checked="@n.UseLifecyclePhases" @onchange="e => { n.UseLifecyclePhases = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+        </label>
+    </div>
+
+    @if (n.UseLifecyclePhases)
+    {
+        <div class="grid-3">
+            <NumberInputField Label="Phase 1 — Retraite active (avant 75 ans)"
+                              Unit="%" Min="70" Max="130" Step="2" SliderStep="2" ShowSlider="true"
+                              HelpText="Voyages, loisirs, projets en début de retraite."
+                              Value="@n.Phase1FactorPct" ValueChanged="v => { n.Phase1FactorPct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Phase 2 — Rythme plus calme (75–84 ans)"
+                              Unit="%" Min="60" Max="120" Step="2" SliderStep="2" ShowSlider="true"
+                              HelpText="Moins de grands voyages et dépenses de mobilité réduites."
+                              Value="@n.Phase2FactorPct" ValueChanged="v => { n.Phase2FactorPct = v; AppState.Recalculate(); }" />
+
+            <NumberInputField Label="Phase 3 — Grand âge & soins (85+ ans)"
+                              Unit="%" Min="70" Max="150" Step="2" SliderStep="2" ShowSlider="true"
+                              HelpText="Prise en compte des aides à domicile ou frais de santé accrus."
+                              Value="@n.Phase3FactorPct" ValueChanged="v => { n.Phase3FactorPct = v; AppState.Recalculate(); }" />
+        </div>
+    }
+</section>
+
+@code {
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+    private void SetMode(NeedsModelMode mode)
+    {
+        AppState.CurrentScenario.Needs.Mode = mode;
+        AppState.Recalculate();
+    }
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}

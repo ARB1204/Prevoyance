@@ -1,0 +1,83 @@
+<div class="chart-card">
+    <div class="chart-header">
+        <div>
+            <h3>Équilibre budgétaire — Année 1 de retraite</h3>
+            <p class="muted small">Sources de financement annuelles face aux besoins de vie et aux impôts (revenu + fortune)</p>
+        </div>
+    </div>
+
+    @if (FirstYear is not null)
+    {
+        var totalSources = FirstYear.AvsIncome + FirstYear.LppAnnuityIncome + FirstYear.SpouseLppAnnuityIncome
+                           + FirstYear.OtherTaxableIncome + FirstYear.InvestmentTaxableYield
+                           + Math.Max(0, FirstYear.NetCapitalDrawdown);
+        var totalUses = FirstYear.LivingNeeds + FirstYear.IncomeTax + FirstYear.WealthTax
+                        + Math.Max(0, -FirstYear.NetCapitalDrawdown);
+        var maxScale = Math.Max(1.0, Math.Max(totalSources, totalUses));
+
+        <div class="stacked-compare">
+            <div class="stacked-row">
+                <div class="stacked-row-head">
+                    <strong>Sources de financement</strong>
+                    <span class="num">@SwissFormat.Chf(totalSources) / an</span>
+                </div>
+                <div class="stacked-bar">
+                    @RenderSegment("AVS", FirstYear.AvsIncome, maxScale, "#1D4ED8")
+                    @RenderSegment("Rente LPP", FirstYear.LppAnnuityIncome + FirstYear.SpouseLppAnnuityIncome, maxScale, "#0EA5E9")
+                    @RenderSegment("Rendements & Autres", FirstYear.InvestmentTaxableYield + FirstYear.OtherTaxableIncome, maxScale, "#059669")
+                    @if (FirstYear.NetCapitalDrawdown > 0)
+                    {
+                        @RenderSegment("Prélèvement capital", FirstYear.NetCapitalDrawdown, maxScale, "#8B5CF6")
+                    }
+                </div>
+                <div class="stacked-tags">
+                    <span><i class="sw" style="background:#1D4ED8"></i>AVS : <b class="num">@SwissFormat.Chf(FirstYear.AvsIncome)</b></span>
+                    <span><i class="sw" style="background:#0EA5E9"></i>Rente LPP : <b class="num">@SwissFormat.Chf(FirstYear.LppAnnuityIncome + FirstYear.SpouseLppAnnuityIncome)</b></span>
+                    <span><i class="sw" style="background:#059669"></i>Rendements/Autres : <b class="num">@SwissFormat.Chf(FirstYear.InvestmentTaxableYield + FirstYear.OtherTaxableIncome)</b></span>
+                    @if (FirstYear.NetCapitalDrawdown > 0)
+                    {
+                        <span><i class="sw" style="background:#8B5CF6"></i>Prélèvement capital : <b class="num">@SwissFormat.Chf(FirstYear.NetCapitalDrawdown)</b></span>
+                    }
+                </div>
+            </div>
+
+            <div class="stacked-row">
+                <div class="stacked-row-head">
+                    <strong>Emplois (Besoins &amp; Impôts)</strong>
+                    <span class="num">@SwissFormat.Chf(totalUses) / an</span>
+                </div>
+                <div class="stacked-bar">
+                    @RenderSegment("Besoins de vie", FirstYear.LivingNeeds, maxScale, "#334155")
+                    @RenderSegment("Impôt revenu", FirstYear.IncomeTax, maxScale, "#C8102E")
+                    @RenderSegment("Impôt fortune", FirstYear.WealthTax, maxScale, "#D97706")
+                    @if (FirstYear.NetCapitalDrawdown < 0)
+                    {
+                        @RenderSegment("Épargne nette", -FirstYear.NetCapitalDrawdown, maxScale, "#10B981")
+                    }
+                </div>
+                <div class="stacked-tags">
+                    <span><i class="sw" style="background:#334155"></i>Besoins vie : <b class="num">@SwissFormat.Chf(FirstYear.LivingNeeds)</b></span>
+                    <span><i class="sw" style="background:#C8102E"></i>Impôt revenu : <b class="num">@SwissFormat.Chf(FirstYear.IncomeTax)</b></span>
+                    <span><i class="sw" style="background:#D97706"></i>Impôt fortune : <b class="num">@SwissFormat.Chf(FirstYear.WealthTax)</b></span>
+                    @if (FirstYear.NetCapitalDrawdown < 0)
+                    {
+                        <span><i class="sw" style="background:#10B981"></i>Excédent épargné : <b class="num">@SwissFormat.Chf(-FirstYear.NetCapitalDrawdown)</b></span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public AnnualProjectionRow? FirstYear { get; set; }
+
+    private RenderFragment RenderSegment(string label, double amount, double scale, string color) => __builder =>
+    {
+        if (amount <= 0) return;
+        var pct = Math.Clamp(amount / scale * 100.0, 0, 100);
+        <div class="stacked-seg"
+             style="width:@pct.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)%; background:@color"
+             title="@($"{label} : {SwissFormat.Chf(amount)}")"></div>
+    };
+}

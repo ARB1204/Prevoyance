@@ -1,0 +1,178 @@
+@page "/projection"
+@inject AppStateService AppState
+@implements IDisposable
+
+<PageTitle>Projection annuelle &amp; Scénarios — PrévoyanceCH</PageTitle>
+
+@{
+    var r = AppState.Report;
+    var activeResult = _selectedView switch
+    {
+        "rente" => r.FullAnnuity,
+        "capital" => r.FullCapital,
+        "optimal" => r.RecommendedOptimal,
+        _ => r.SelectedMix
+    };
+}
+
+<div class="page-head">
+    <div>
+        <h1>Projection annuelle &amp; Gestion des scénarios</h1>
+        <p>Explorez les flux détaillés année par année, exportez en CSV/JSON et comparez plusieurs variantes</p>
+    </div>
+    <div class="chip-row">
+        <button type="button" class="btn btn-outline btn-sm" @onclick="() => AppState.ExportProjectionCsvAsync(activeResult)">
+            ↓ Exporter CSV
+        </button>
+        <button type="button" class="btn btn-outline btn-sm" @onclick="AppState.ExportJsonAsync">
+            ↓ Exporter JSON
+        </button>
+    </div>
+</div>
+
+@* Gestionnaire de scénarios *@
+<section class="card">
+    <h2>Scénarios sauvegardés localement (100 % privé sur votre appareil)</h2>
+    <div class="grid-2" style="margin-bottom:0.85rem;">
+        <div class="field-group">
+            <label class="field-label" for="scenName">Nom du scénario actif</label>
+            <input id="scenName" class="text-input" type="text" value="@AppState.CurrentScenario.Name"
+                   @onchange="e => { AppState.CurrentScenario.Name = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? AppState.CurrentScenario.Name : e.Value.ToString()!.Trim(); AppState.Recalculate(); }" />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="dupName">Créer une variante (copie du scénario actif)</label>
+            <div style="display:flex; gap:0.5rem;">
+                <input id="dupName" class="text-input" type="text" placeholder="Ex. Retraite à 62 ans / Déménagement VS" @bind="_newScenarioName" />
+                <button type="button" class="btn btn-primary" @onclick="CreateDuplicate">Dupliquer</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="chip-row" style="margin-bottom:0.85rem;">
+        @foreach (var sc in AppState.SavedScenarios)
+        {
+            var isAct = sc.Id == AppState.CurrentScenario.Id;
+            <div style="display:inline-flex; align-items:center; gap:0.25rem;">
+                <button type="button" class="chip @(isAct ? "active" : "")" @onclick="() => AppState.SelectScenario(sc.Id)">
+                    @sc.Name (@sc.Location.CantonCode · @Math.Round(sc.Strategy.CapitalSharePct)%)
+                </button>
+                @if (AppState.SavedScenarios.Count > 1)
+                {
+                    <button type="button" class="btn btn-ghost btn-sm" title="Supprimer ce scénario" @onclick="() => AppState.DeleteScenario(sc.Id)">✕</button>
+                }
+            </div>
+        }
+    </div>
+
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.65rem;">
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
+                ↑ Importer un scénario JSON
+                <InputFile OnChange="HandleJsonImport" accept=".json,application/json" style="display:none;" />
+            </label>
+            @if (!string.IsNullOrEmpty(_importFeedback))
+            {
+                <span class="small muted">@_importFeedback</span>
+            }
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" @onclick="AppState.ResetToDefault">
+            Réinitialiser les valeurs par défaut
+        </button>
+    </div>
+</section>
+
+@* Sélecteur de stratégie + Tableau annuel *@
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.85rem;">
+        <div>
+            <h2 style="margin:0;">Tableau annuel détaillé — @activeResult.Label</h2>
+            <p class="small muted" style="margin:0.15rem 0 0;">Impôt retrait capital année 0 : <b class="num">@SwissFormat.Chf(activeResult.CapitalWithdrawalTax.TotalTax)</b> · Impôts annuels cumulés : <b class="num">@SwissFormat.Chf(activeResult.CumulativeIncomeTax + activeResult.CumulativeWealthTax)</b></p>
+        </div>
+        <div class="chip-row">
+            <button type="button" class="chip @(_selectedView == "mix" ? "active" : "")" @onclick='() => _selectedView = "mix"'>Votre Mix (@Math.Round(r.SelectedMix.CapitalSharePct)%)</button>
+            <button type="button" class="chip @(_selectedView == "rente" ? "active" : "")" @onclick='() => _selectedView = "rente"'>100 % Rente</button>
+            <button type="button" class="chip @(_selectedView == "capital" ? "active" : "")" @onclick='() => _selectedView = "capital"'>Max Capital (@Math.Round(r.FullCapital.CapitalSharePct)%)</button>
+            <button type="button" class="chip @(_selectedView == "optimal" ? "active" : "")" @onclick='() => _selectedView = "optimal"'>★ Optimal (@Math.Round(r.RecommendedOptimal.CapitalSharePct)%)</button>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Âge (An)</th>
+                    <th>AVS</th>
+                    <th>Rentes LPP</th>
+                    <th>Rend. &amp; Autres</th>
+                    <th>Rev. imp.</th>
+                    <th>Impôt rev.</th>
+                    <th>Fort. imp.</th>
+                    <th>Impôt fort.</th>
+                    <th>Besoins vie</th>
+                    <th>Prélèv. cap.</th>
+                    <th>Fortune liq.</th>
+                    <th>Patrimoine net</th>
+                </tr>
+            </thead>
+            <tbody class="num">
+                @foreach (var row in activeResult.YearlyRows)
+                {
+                    <tr class="@(row.IsCapitalDepleted ? "danger-row" : "")">
+                        <td>
+                            <strong>@row.Age ans</strong> <span class="muted small">(@row.CalendarYear)</span>
+                            @if (row.TaxShieldApplied)
+                            {
+                                <span class="pill pill-blue" title="Bouclier fiscal appliqué" style="margin-left:0.25rem;">BF</span>
+                            }
+                        </td>
+                        <td>@SwissFormat.Chf(row.AvsIncome, false)</td>
+                        <td>@SwissFormat.Chf(row.LppAnnuityIncome + row.SpouseLppAnnuityIncome, false)</td>
+                        <td>@SwissFormat.Chf(row.InvestmentTaxableYield + row.OtherTaxableIncome, false)</td>
+                        <td class="muted">@SwissFormat.Chf(row.TaxableIncome, false)</td>
+                        <td style="color:var(--accent-red)">@SwissFormat.Chf(row.IncomeTax, false)</td>
+                        <td class="muted">@SwissFormat.Chf(row.TaxableWealth, false)</td>
+                        <td style="color:var(--accent-amber)">@SwissFormat.Chf(row.WealthTax, false)</td>
+                        <td>@SwissFormat.Chf(row.LivingNeeds, false)</td>
+                        <td style="color:@(row.NetCapitalDrawdown > 0 ? "var(--accent-red)" : "var(--accent-green)")">
+                            @SwissFormat.SignedChf(row.NetCapitalDrawdown)
+                        </td>
+                        <td>@SwissFormat.Chf(row.LiquidFinancialWealth, false)</td>
+                        <td><strong>@SwissFormat.Chf(row.TotalNetWorth, false)</strong></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private string _selectedView = "mix";
+    private string _newScenarioName = string.Empty;
+    private string _importFeedback = string.Empty;
+
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+
+    private void CreateDuplicate()
+    {
+        AppState.DuplicateCurrentScenario(_newScenarioName);
+        _newScenarioName = string.Empty;
+    }
+
+    private async Task HandleJsonImport(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 1_000_000);
+            using var reader = new StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+            AppState.ImportScenarioJson(json, out _importFeedback);
+        }
+        catch (Exception ex)
+        {
+            _importFeedback = $"Erreur de lecture : {ex.Message}";
+        }
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}

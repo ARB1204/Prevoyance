@@ -1,0 +1,225 @@
+@page "/fiscalite"
+@inject AppStateService AppState
+@inject SwissTaxCatalog TaxCatalog
+@implements IDisposable
+
+<PageTitle>Lieu de résidence &amp; Fiscalité — PrévoyanceCH</PageTitle>
+
+@{
+    var s = AppState.CurrentScenario;
+    var loc = s.Location;
+    var mix = AppState.Report.SelectedMix;
+    var comparison = AppState.GetCantonComparison();
+}
+
+<div class="page-head">
+    <div>
+        <h1>Lieu de résidence &amp; Paramètres fiscaux</h1>
+        <p>Modélisez l'impact du canton et de la commune sur l'impôt revenu, l'impôt fortune et l'impôt unique sur le retrait en capital</p>
+    </div>
+</div>
+
+@* Sélection du canton / commune *@
+<section class="card">
+    <h2>Canton &amp; commune de référence</h2>
+    <p class="small muted" style="margin-bottom:0.75rem;">Sélectionnez une commune suisse précalibrée, puis ajustez le coefficient communal ou n'importe quel paramètre ci-dessous :</p>
+    <div class="chip-row" style="margin-bottom:0.85rem;">
+        @foreach (var p in TaxCatalog.GetPresets())
+        {
+            <button type="button"
+                    class="chip @(loc.PresetId == p.PresetId ? "active" : "")"
+                    @onclick="() => AppState.ApplyLocationPreset(p.PresetId)">
+                @p.CantonCode — @p.MunicipalityName
+            </button>
+        }
+    </div>
+    <div class="alert alert-blue">@loc.Notes</div>
+</section>
+
+<section class="grid-4">
+    <div class="kpi-card kpi-accent-red">
+        <div class="kpi-label">Impôt retrait capital (Mix @Math.Round(mix.CapitalSharePct) %)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.CapitalWithdrawalTax.TotalTax)</div>
+        <div class="kpi-sub">Taux effectif : <b class="num">@SwissFormat.Pct(mix.CapitalWithdrawalTax.EffectiveTaxRatePct, 2)</b> (IFD @SwissFormat.ChfCompact(mix.CapitalWithdrawalTax.FederalTax) + ICC @SwissFormat.ChfCompact(mix.CapitalWithdrawalTax.CantonalMunicipalTax))</div>
+    </div>
+    <div class="kpi-card kpi-accent-blue">
+        <div class="kpi-label">Impôt annuel sur le revenu (an 1)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.FirstYearIncomeTax)</div>
+        <div class="kpi-sub">Cumulé sur la retraite : <b class="num">@SwissFormat.Chf(mix.CumulativeIncomeTax)</b></div>
+    </div>
+    <div class="kpi-card kpi-accent-amber">
+        <div class="kpi-label">Impôt annuel sur la fortune (an 1)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.FirstYearWealthTax)</div>
+        <div class="kpi-sub">Cumulé sur la retraite : <b class="num">@SwissFormat.Chf(mix.CumulativeWealthTax)</b></div>
+    </div>
+    <div class="kpi-card kpi-accent-green">
+        <div class="kpi-label">Multiplicateur combiné actuel</div>
+        <div class="kpi-value num">@((loc.CantonalMultiplierPct + loc.MunicipalMultiplierPct).ToString("0.#", CultureInfo.InvariantCulture)) %</div>
+        <div class="kpi-sub">Canton @loc.CantonalMultiplierPct.ToString("0.#") % + Commune @loc.MunicipalMultiplierPct.ToString("0.#") %</div>
+    </div>
+</section>
+
+@* Paramètres fiscaux exposés *@
+<section class="card">
+    <h2>1. Coefficients &amp; Impôt sur le revenu (ICC + IFD)</h2>
+    <div class="grid-3">
+        <div class="field-group">
+            <label class="field-label" for="muniName">Commune personnalisée</label>
+            <input id="muniName" class="text-input" type="text" value="@loc.MunicipalityName"
+                   @onchange="e => { loc.MunicipalityName = e.Value?.ToString() ?? loc.MunicipalityName; AppState.Recalculate(); }" />
+            <div class="field-help">Nom affiché dans vos rapports et comparaisons.</div>
+        </div>
+
+        <NumberInputField Label="Coefficient / Quotité cantonale" Unit="%" Min="10" Max="400" Step="0.5"
+                          HelpText="Ex. VD 155 %, GE 147.5 %, ZH 98 %, ZG 82 %, BE 302.5 %."
+                          Value="@loc.CantonalMultiplierPct" ValueChanged="v => { loc.CantonalMultiplierPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Coefficient / Centimes communaux" Unit="%" Min="0" Max="300" Step="0.5" SliderStep="1" ShowSlider="true"
+                          HelpText="Modifier ce taux ajuste immédiatement votre commune au sein du canton !"
+                          Value="@loc.MunicipalMultiplierPct" ValueChanged="v => { loc.MunicipalMultiplierPct = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Facteur barème cantonal revenu" Unit="×" Min="0.3" Max="1.6" Step="0.02"
+                          HelpText="1.00 = moyenne suisse ; ~0.45 ZG/SZ ; ~1.15–1.22 VD/GE."
+                          Value="@loc.CantonalIncomeScaleFactor" ValueChanged="v => { loc.CantonalIncomeScaleFactor = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Quotient familial / Splitting marié" Unit="×" Min="1.0" Max="2.0" Step="0.05"
+                          HelpText="1.80 Vaud, 1.90 Zurich/Berne, 2.00 Genève/Fribourg/Zoug."
+                          Value="@loc.MarriedSplittingFactor" ValueChanged="v => { loc.MarriedSplittingFactor = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Impôt ecclésiastique (% de l'ICC cantonal)" Unit="%" Min="0" Max="20" Step="0.5"
+                          HelpText="Appliqué uniquement si une confession fiscale est sélectionnée dans votre profil."
+                          Value="@loc.ChurchTaxRatePctOfCantonal" ValueChanged="v => { loc.ChurchTaxRatePctOfCantonal = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Déductions forfaitaires revenu (célibataire)" Unit="CHF" Min="0" Max="30000" Step="500"
+                          HelpText="Primes assurance maladie, déduction sociale retraité, frais."
+                          Value="@loc.StandardIncomeDeductionSingle" ValueChanged="v => { loc.StandardIncomeDeductionSingle = v; AppState.Recalculate(); }" />
+
+        <NumberInputField Label="Déductions forfaitaires revenu (marié)" Unit="CHF" Min="0" Max="50000" Step="500"
+                          Value="@loc.StandardIncomeDeductionMarried" ValueChanged="v => { loc.StandardIncomeDeductionMarried = v; AppState.Recalculate(); }" />
+    </div>
+</section>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>2. Impôt sur le retrait en capital (2e &amp; 3e piliers)</h2>
+        <p class="small muted" style="margin-bottom:0.85rem;">L'impôt fédéral direct (IFD) est automatiquement calculé à 1/5 du barème officiel LIFD art. 38. Ci-dessous les paramètres cantonaux/communaux :</p>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <div class="field-group">
+                <label class="field-label" for="capMethod">Méthode cantonale d'imposition du capital</label>
+                <select id="capMethod" class="select-input" value="@loc.CapitalTaxMethod" @onchange="OnCapMethodChanged">
+                    <option value="@CapitalTaxMethod.FractionOfIncomeRate">Fraction du taux de revenu ordinaire (ex. VD 1/3, GE 1/5)</option>
+                    <option value="@CapitalTaxMethod.SeparateProgressiveScale">Barème séparé progressif (ex. FR, VS, BE, ZG, SZ)</option>
+                    <option value="@CapitalTaxMethod.AnnuityRateMethod">Taux de rente fictive / Rentensatz (ex. ZH)</option>
+                </select>
+            </div>
+
+            <NumberInputField Label="Fraction du barème cantonal (si méthode fraction)" Unit="×" Min="0.1" Max="0.5" Step="0.01"
+                              HelpText="Ex. 0.333 pour 1/3 (VD), 0.20 pour 1/5 (GE)."
+                              Value="@loc.CapitalCantonalFraction" ValueChanged="v => { loc.CapitalCantonalFraction = v; AppState.Recalculate(); }" />
+
+            <div class="grid-2">
+                <NumberInputField Label="Taux ICC plancher capital" Unit="%" Min="0" Max="8" Step="0.2"
+                                  Value="@loc.CapitalCantonalMinRatePct" ValueChanged="v => { loc.CapitalCantonalMinRatePct = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Taux ICC plafond capital" Unit="%" Min="1" Max="16" Step="0.2"
+                                  Value="@loc.CapitalCantonalMaxRatePct" ValueChanged="v => { loc.CapitalCantonalMaxRatePct = v; AppState.Recalculate(); }" />
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>3. Impôt sur la fortune &amp; Bouclier fiscal</h2>
+        <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            <div class="grid-2">
+                <NumberInputField Label="Franchise fortune (célibataire)" Unit="CHF" Min="0" Max="500000" Step="5000"
+                                  Value="@loc.WealthExemptionSingle" ValueChanged="v => { loc.WealthExemptionSingle = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Franchise fortune (marié)" Unit="CHF" Min="0" Max="800000" Step="5000"
+                                  Value="@loc.WealthExemptionMarried" ValueChanged="v => { loc.WealthExemptionMarried = v; AppState.Recalculate(); }" />
+            </div>
+
+            <div class="grid-3">
+                <NumberInputField Label="Tranche 0–500k" Unit="‰" Min="0" Max="12" Step="0.2"
+                                  Value="@loc.WealthRatePerMilleUnder500k" ValueChanged="v => { loc.WealthRatePerMilleUnder500k = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Tranche 500k–1M" Unit="‰" Min="0" Max="12" Step="0.2"
+                                  Value="@loc.WealthRatePerMille500kTo1M" ValueChanged="v => { loc.WealthRatePerMille500kTo1M = v; AppState.Recalculate(); }" />
+                <NumberInputField Label="Tranche > 1M" Unit="‰" Min="0" Max="15" Step="0.2"
+                                  Value="@loc.WealthRatePerMilleOver1M" ValueChanged="v => { loc.WealthRatePerMilleOver1M = v; AppState.Recalculate(); }" />
+            </div>
+
+            <label class="toggle-row">
+                <div>
+                    <div style="font-weight:650;">Bouclier fiscal cantonal actif (type VD / GE)</div>
+                    <div class="small muted">Plafonne le cumul ICC revenu + fortune en % du revenu net</div>
+                </div>
+                <input type="checkbox" checked="@loc.HasTaxShield" @onchange="e => { loc.HasTaxShield = (bool)(e.Value ?? false); AppState.Recalculate(); }" />
+            </label>
+
+            @if (loc.HasTaxShield)
+            {
+                <NumberInputField Label="Plafond du bouclier fiscal" Unit="% rev." Min="40" Max="80" Step="1"
+                                  Value="@loc.TaxShieldMaxIncomePct" ValueChanged="v => { loc.TaxShieldMaxIncomePct = v; AppState.Recalculate(); }" />
+            }
+        </div>
+    </section>
+</div>
+
+@* Comparateur multi-cantons *@
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+        <div>
+            <h2 style="margin:0;">Comparateur intercantonal sur votre scénario exact</h2>
+            <p class="muted small" style="margin:0.15rem 0 0;">Classé par charge fiscale totale croissante (Mix actuel @Math.Round(mix.CapitalSharePct) % Cap.). Cliquez sur une ligne pour appliquer cette commune.</p>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Canton &amp; Commune</th>
+                    <th>Impôt retrait capital</th>
+                    <th>Taux cap.</th>
+                    <th>Impôt rev. (an 1)</th>
+                    <th>Impôt fort. (an 1)</th>
+                    <th>Impôts totaux (Mix)</th>
+                    <th>Impôts (100% Rente)</th>
+                    <th>Patrimoine final (Mix)</th>
+                    <th>Mix opt.</th>
+                </tr>
+            </thead>
+            <tbody class="num">
+                @foreach (var row in comparison)
+                {
+                    var isCurrent = row.PresetId == loc.PresetId;
+                    <tr class="clickable-row @(isCurrent ? "highlight-row" : "")"
+                        @onclick="() => AppState.ApplyLocationPreset(row.PresetId)">
+                        <td>@row.DisplayName @(isCurrent ? "●" : "")</td>
+                        <td>@SwissFormat.Chf(row.CapitalWithdrawalTax)</td>
+                        <td>@SwissFormat.Pct(row.CapitalEffectiveRatePct, 1)</td>
+                        <td>@SwissFormat.Chf(row.FirstYearIncomeTax)</td>
+                        <td>@SwissFormat.Chf(row.FirstYearWealthTax)</td>
+                        <td><strong>@SwissFormat.Chf(row.TotalLifetimeTaxesMix)</strong></td>
+                        <td>@SwissFormat.Chf(row.TotalLifetimeTaxesAnnuity)</td>
+                        <td>@SwissFormat.Chf(row.FinalNetWorthMix)</td>
+                        <td><span class="pill pill-green">@Math.Round(row.OptimalCapitalSharePct) % Cap.</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+
+    private void OnCapMethodChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<CapitalTaxMethod>(e.Value?.ToString(), out var method))
+        {
+            AppState.CurrentScenario.Location.CapitalTaxMethod = method;
+            AppState.Recalculate();
+        }
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}

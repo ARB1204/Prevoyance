@@ -1,0 +1,331 @@
+@page "/"
+@inject AppStateService AppState
+@implements IDisposable
+
+<PageTitle>Synthèse &amp; Mix Capital/Rente — PrévoyanceCH</PageTitle>
+
+@{
+    var s = AppState.CurrentScenario;
+    var r = AppState.Report;
+    var mix = r.SelectedMix;
+    var rente = r.FullAnnuity;
+    var cap = r.FullCapital;
+    var opt = r.RecommendedOptimal;
+    var maxCap = Math.Clamp(s.PensionFund.MaxCapitalWithdrawalPct, 0, 100);
+    var deltaWealthVsRente = mix.FinalTotalNetWorth - rente.FinalTotalNetWorth;
+    var deltaTaxVsRente = mix.TotalLifetimeTaxes - rente.TotalLifetimeTaxes;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Synthèse &amp; Arbitrage Capital / Rente</h1>
+        <p>@s.Location.CantonName (@s.Location.MunicipalityName) · @s.PensionFund.FundName · Retraite à @s.Profile.RetirementAge ans (horizon @s.Profile.LifeExpectancyAge ans)</p>
+    </div>
+    <div class="chip-row">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="AppState.ApplyOptimalMix">
+            ★ Appliquer l'optimal (@Math.Round(opt.CapitalSharePct) % Cap.)
+        </button>
+    </div>
+</div>
+
+@* Panneau de pilotage interactif du Mix *@
+<section class="mix-hero">
+    <div class="mix-top">
+        <div>
+            <div class="small muted">Répartition de l'avoir LPP projeté (@SwissFormat.Chf(mix.ProjectedLppTotalAtRetirement))</div>
+            <h2 style="margin:0.15rem 0 0;">
+                <span style="color:var(--accent-red)" class="num">@Math.Round(mix.CapitalSharePct) % Capital</span>
+                <span class="muted"> / </span>
+                <span style="color:var(--accent-blue)" class="num">@Math.Round(100 - mix.CapitalSharePct) % Rente</span>
+            </h2>
+        </div>
+        <div class="chip-row">
+            @foreach (var presetPct in new[] { 0.0, 25.0, 50.0, 75.0, 100.0 }.Where(p => p <= maxCap + 0.01))
+            {
+                <button type="button"
+                        class="chip @(Math.Abs(s.Strategy.CapitalSharePct - presetPct) < 1 ? "active" : "")"
+                        @onclick="() => SetCapitalPct(presetPct)">
+                    @(presetPct == 0 ? "100 % Rente" : presetPct >= 99.5 ? "100 % Capital" : $"{presetPct:0} % Cap.")
+                </button>
+            }
+        </div>
+    </div>
+
+    <input class="mix-big-slider"
+           type="range"
+           min="0"
+           max="@maxCap.ToString("0", CultureInfo.InvariantCulture)"
+           step="5"
+           value="@s.Strategy.CapitalSharePct.ToString("0", CultureInfo.InvariantCulture)"
+           @oninput="OnSliderMixChanged"
+           aria-label="Part du capital LPP retirée en capital" />
+
+    <div class="mix-scale-labels">
+        <span>0 % (100 % Rente : @SwissFormat.Chf(rente.AnnualLppAnnuityAtRetirement)/an)</span>
+        <span>Plafond caisse : @maxCap.ToString("0") % (@SwissFormat.Chf(cap.LppCapitalGrossWithdrawn) brut)</span>
+    </div>
+
+    <div class="mix-controls-row">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.65rem;">
+            <span class="small" style="font-weight:650;">Échelonnement retraits capital (2e + 3a) :</span>
+            <div class="chip-row">
+                @for (int yr = 1; yr <= 5; yr++)
+                {
+                    var yVal = yr;
+                    <button type="button"
+                            class="chip @(s.Strategy.CapitalStaggeringYears == yVal ? "active" : "")"
+                            @onclick="() => SetStaggering(yVal)">
+                        @yVal @(yVal == 1 ? "an" : "ans")
+                    </button>
+                }
+            </div>
+            @if (mix.CapitalWithdrawalTax.StaggeringTaxSaving > 500)
+            {
+                <span class="pill pill-green num">Économie échelonnement : @SwissFormat.Chf(mix.CapitalWithdrawalTax.StaggeringTaxSaving)</span>
+            }
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.5rem;">
+            <label class="small muted" for="optGoal">Objectif optimal :</label>
+            <select id="optGoal" class="scenario-select" style="width:auto;" value="@s.Strategy.OptimizationGoal" @onchange="OnGoalChanged">
+                <option value="@OptimizationGoal.MaxFinalWealth">Patrimoine net maximal à @s.Profile.LifeExpectancyAge ans</option>
+                <option value="@OptimizationGoal.MinTotalTaxes">Charge fiscale minimale</option>
+                <option value="@OptimizationGoal.CoverFixedCostsWithAnnuity">Couvrir frais fixes en rente + max patrimoine</option>
+            </select>
+        </div>
+    </div>
+</section>
+
+@* Alertes suisses contextuelles *@
+@if (r.HasBuyInThreeYearLockWarning)
+{
+    <div class="alert alert-amber">
+        <strong>Attention — Règle LPP de blocage 3 ans (art. 79b al. 3 LPP) :</strong> Des rachats LPP sont prévus alors que la retraite est dans 3 ans ou moins et que vous retirez du capital. L'administration fiscale peut refuser la déduction des rachats effectués durant les 3 années précédant un retrait en capital.
+    </div>
+}
+@if (mix.CapitalDepletionAge.HasValue)
+{
+    <div class="alert alert-red">
+        <strong>Alerte liquidité :</strong> Dans le scénario sélectionné, la fortune financière liquide s'épuise à <strong>@mix.CapitalDepletionAge ans</strong> (avant votre horizon de @s.Profile.LifeExpectancyAge ans). Envisagez d'augmenter la part en rente, de réduire le budget ou d'ajuster l'âge de retraite.
+    </div>
+}
+@if (mix.YearlyRows.Any(y => y.TaxShieldApplied))
+{
+    <div class="alert alert-blue">
+        <strong>Bouclier fiscal actif (@s.Location.CantonCode) :</strong> Le plafond cantonal (@s.Location.TaxShieldMaxIncomePct.ToString("0") % du revenu net) réduit votre impôt sur la fortune sur une partie de la retraite.
+    </div>
+}
+
+@* 4 KPI principaux *@
+<section class="grid-4">
+    <div class="kpi-card kpi-accent-red">
+        <div class="kpi-label">Patrimoine net à @s.Profile.LifeExpectancyAge ans</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.FinalTotalNetWorth)</div>
+        <div class="kpi-sub">
+            <span class="num @(deltaWealthVsRente >= 0 ? "pill pill-green" : "pill pill-amber")">
+                @SwissFormat.SignedChf(deltaWealthVsRente) vs 100 % Rente
+            </span>
+        </div>
+    </div>
+
+    <div class="kpi-card kpi-accent-amber">
+        <div class="kpi-label">Charge fiscale totale (vie entière)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.TotalLifetimeTaxes)</div>
+        <div class="kpi-sub">
+            Retrait @SwissFormat.ChfCompact(mix.CapitalWithdrawalTax.TotalTax) · Rev. @SwissFormat.ChfCompact(mix.CumulativeIncomeTax) · Fort. @SwissFormat.ChfCompact(mix.CumulativeWealthTax)
+        </div>
+    </div>
+
+    <div class="kpi-card kpi-accent-blue">
+        <div class="kpi-label">Besoin mensuel vs Revenus récurrents (an 1)</div>
+        <div class="kpi-value num">@SwissFormat.Chf(mix.FirstYearLivingNeeds / 12.0) <span class="small muted">/mois</span></div>
+        <div class="kpi-sub">
+            Rentes+rend. nets d'impôts : <b class="num">@SwissFormat.Chf(mix.FirstYearNetDisposableAfterTax / 12.0)</b> (@SwissFormat.Pct(mix.FirstYearCoverageRatioPct, 0))
+        </div>
+    </div>
+
+    <div class="kpi-card kpi-accent-green">
+        <div class="kpi-label">Point d'équilibre &amp; Mix recommandé</div>
+        <div class="kpi-value num">
+            @(r.BreakEvenAgeRenteVsMix.HasValue ? $"{r.BreakEvenAgeRenteVsMix} ans" : $"Au-delà de {s.Profile.LifeExpectancyAge} ans")
+        </div>
+        <div class="kpi-sub">
+            Optimal : <b>@Math.Round(opt.CapitalSharePct) % Capital</b> · Écart impôts vs rente : <b class="num">@SwissFormat.SignedChf(deltaTaxVsRente)</b>
+        </div>
+    </div>
+</section>
+
+@* Tableau comparatif détaillé 4 stratégies *@
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+        <div>
+            <h2 style="margin:0;">Comparaison fiscale et patrimoniale : Rente vs Mix vs Capital</h2>
+            <p class="muted small" style="margin:0.15rem 0 0;">Impact détaillé sur l'impôt unique au retrait, l'impôt sur le revenu et l'impôt sur la fortune jusqu'à @s.Profile.LifeExpectancyAge ans</p>
+        </div>
+        <span class="pill pill-blue">Taux de conversion effectif : @SwissFormat.Pct(mix.EffectiveConversionRatePct, 2)</span>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Indicateur</th>
+                    <th>100 % Rente</th>
+                    <th>Votre Mix (@Math.Round(mix.CapitalSharePct) % Cap.)</th>
+                    <th>@(cap.CapitalSharePct >= 99.5 ? "100 % Capital" : $"{Math.Round(cap.CapitalSharePct)} % Capital")</th>
+                    <th>★ Optimal (@Math.Round(opt.CapitalSharePct) % Cap.)</th>
+                </tr>
+            </thead>
+            <tbody class="num">
+                <tr>
+                    <td>Rente LPP annuelle brute (an 1)</td>
+                    <td>@SwissFormat.Chf(rente.AnnualLppAnnuityAtRetirement)</td>
+                    <td><strong>@SwissFormat.Chf(mix.AnnualLppAnnuityAtRetirement)</strong></td>
+                    <td>@SwissFormat.Chf(cap.AnnualLppAnnuityAtRetirement)</td>
+                    <td>@SwissFormat.Chf(opt.AnnualLppAnnuityAtRetirement)</td>
+                </tr>
+                <tr>
+                    <td>Capital LPP brut retiré</td>
+                    <td>@SwissFormat.Chf(rente.LppCapitalGrossWithdrawn)</td>
+                    <td><strong>@SwissFormat.Chf(mix.LppCapitalGrossWithdrawn)</strong></td>
+                    <td>@SwissFormat.Chf(cap.LppCapitalGrossWithdrawn)</td>
+                    <td>@SwissFormat.Chf(opt.LppCapitalGrossWithdrawn)</td>
+                </tr>
+                <tr>
+                    <td>Impôt retrait capital (LPP + 3a)</td>
+                    <td>@SwissFormat.Chf(rente.CapitalWithdrawalTax.TotalTax) <span class="muted small">(@SwissFormat.Pct(rente.CapitalWithdrawalTax.EffectiveTaxRatePct, 1))</span></td>
+                    <td><strong>@SwissFormat.Chf(mix.CapitalWithdrawalTax.TotalTax)</strong> <span class="muted small">(@SwissFormat.Pct(mix.CapitalWithdrawalTax.EffectiveTaxRatePct, 1))</span></td>
+                    <td>@SwissFormat.Chf(cap.CapitalWithdrawalTax.TotalTax) <span class="muted small">(@SwissFormat.Pct(cap.CapitalWithdrawalTax.EffectiveTaxRatePct, 1))</span></td>
+                    <td>@SwissFormat.Chf(opt.CapitalWithdrawalTax.TotalTax) <span class="muted small">(@SwissFormat.Pct(opt.CapitalWithdrawalTax.EffectiveTaxRatePct, 1))</span></td>
+                </tr>
+                <tr>
+                    <td>Impôt annuel sur le revenu (an 1)</td>
+                    <td>@SwissFormat.Chf(rente.FirstYearIncomeTax)</td>
+                    <td><strong>@SwissFormat.Chf(mix.FirstYearIncomeTax)</strong></td>
+                    <td>@SwissFormat.Chf(cap.FirstYearIncomeTax)</td>
+                    <td>@SwissFormat.Chf(opt.FirstYearIncomeTax)</td>
+                </tr>
+                <tr>
+                    <td>Impôt annuel sur la fortune (an 1)</td>
+                    <td>@SwissFormat.Chf(rente.FirstYearWealthTax)</td>
+                    <td><strong>@SwissFormat.Chf(mix.FirstYearWealthTax)</strong></td>
+                    <td>@SwissFormat.Chf(cap.FirstYearWealthTax)</td>
+                    <td>@SwissFormat.Chf(opt.FirstYearWealthTax)</td>
+                </tr>
+                <tr>
+                    <td>Impôt revenu cumulé (@s.Profile.RetirementAge–@s.Profile.LifeExpectancyAge ans)</td>
+                    <td>@SwissFormat.Chf(rente.CumulativeIncomeTax)</td>
+                    <td><strong>@SwissFormat.Chf(mix.CumulativeIncomeTax)</strong></td>
+                    <td>@SwissFormat.Chf(cap.CumulativeIncomeTax)</td>
+                    <td>@SwissFormat.Chf(opt.CumulativeIncomeTax)</td>
+                </tr>
+                <tr>
+                    <td>Impôt fortune cumulé (@s.Profile.RetirementAge–@s.Profile.LifeExpectancyAge ans)</td>
+                    <td>@SwissFormat.Chf(rente.CumulativeWealthTax)</td>
+                    <td><strong>@SwissFormat.Chf(mix.CumulativeWealthTax)</strong></td>
+                    <td>@SwissFormat.Chf(cap.CumulativeWealthTax)</td>
+                    <td>@SwissFormat.Chf(opt.CumulativeWealthTax)</td>
+                </tr>
+                <tr class="highlight-row">
+                    <td>TOTAL IMPÔTS SUR LA RETRAITE</td>
+                    <td>@SwissFormat.Chf(rente.TotalLifetimeTaxes)</td>
+                    <td>@SwissFormat.Chf(mix.TotalLifetimeTaxes)</td>
+                    <td>@SwissFormat.Chf(cap.TotalLifetimeTaxes)</td>
+                    <td>@SwissFormat.Chf(opt.TotalLifetimeTaxes)</td>
+                </tr>
+                <tr>
+                    <td>Fortune financière liquide à @s.Profile.LifeExpectancyAge ans</td>
+                    <td>@SwissFormat.Chf(rente.FinalLiquidWealth)</td>
+                    <td><strong>@SwissFormat.Chf(mix.FinalLiquidWealth)</strong></td>
+                    <td>@SwissFormat.Chf(cap.FinalLiquidWealth)</td>
+                    <td>@SwissFormat.Chf(opt.FinalLiquidWealth)</td>
+                </tr>
+                <tr class="highlight-row">
+                    <td>PATRIMOINE NET TOTAL à @s.Profile.LifeExpectancyAge ans</td>
+                    <td>@SwissFormat.Chf(rente.FinalTotalNetWorth)</td>
+                    <td>@SwissFormat.Chf(mix.FinalTotalNetWorth)</td>
+                    <td>@SwissFormat.Chf(cap.FinalTotalNetWorth)</td>
+                    <td>@SwissFormat.Chf(opt.FinalTotalNetWorth)</td>
+                </tr>
+                <tr>
+                    <td>Épuisement du capital liquide</td>
+                    <td>@(rente.CapitalDepletionAge.HasValue ? $"{rente.CapitalDepletionAge} ans" : "Jamais")</td>
+                    <td>@(mix.CapitalDepletionAge.HasValue ? $"{mix.CapitalDepletionAge} ans" : "Jamais")</td>
+                    <td>@(cap.CapitalDepletionAge.HasValue ? $"{cap.CapitalDepletionAge} ans" : "Jamais")</td>
+                    <td>@(opt.CapitalDepletionAge.HasValue ? $"{opt.CapitalDepletionAge} ans" : "Jamais")</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@* Graphiques SVG natifs *@
+<WealthTrajectoryChart Annuity="@rente" Mix="@mix" Capital="@cap" BreakEvenAge="@r.BreakEvenAgeRenteVsMix" />
+
+<TaxMixSweepChart Points="@r.MixCurve"
+                  SelectedCapitalPct="@mix.CapitalSharePct"
+                  OptimalCapitalPct="@opt.CapitalSharePct"
+                  OnSelectCapitalPct="SetCapitalPct" />
+
+<CashflowBreakdownChart FirstYear="@mix.YearlyRows.FirstOrDefault()" />
+
+@* Rappel pédagogique fiscalité suisse *@
+<section class="card">
+    <h2>Mécanismes fiscaux suisses modélisés</h2>
+    <div class="grid-3">
+        <div>
+            <span class="pill pill-blue">Rente LPP</span>
+            <p class="small muted" style="margin-top:0.45rem;">
+                Imposée à <strong>100 % comme revenu</strong> chaque année (IFD + ICC), sans impôt sur la fortune. Aucune transmission du capital au décès (rente de survivant de @s.PensionFund.SurvivorAnnuityPct.ToString("0") % pour le conjoint) et indexation généralement nulle (@SwissFormat.Pct(s.PensionFund.AnnuityIndexationPct, 1)).
+            </p>
+        </div>
+        <div>
+            <span class="pill pill-red">Retrait en capital</span>
+            <p class="small muted" style="margin-top:0.45rem;">
+                Impôt unique réduit séparé au retrait (IFD 1/5 + barème cantonal). Ensuite, le capital net entre dans la <strong>fortune imposable</strong> chaque année, mais seuls les <strong>intérêts et dividendes</strong> sont imposés en revenu : les <strong>plus-values privées sont exonérées</strong> en Suisse.
+            </p>
+        </div>
+        <div>
+            <span class="pill pill-green">Mix &amp; Échelonnement</span>
+            <p class="small muted" style="margin-top:0.45rem;">
+                En mode taux de conversion séparé, le retrait partiel cible prioritairement la <strong>part surobligatoire</strong> (taux plus bas), tout en préservant une rente obligatoire à @SwissFormat.Pct(s.PensionFund.MandatoryConversionRateAt65Pct, 1) pour couvrir les charges fixes. L'échelonnement casse la progressivité.
+            </p>
+        </div>
+    </div>
+</section>
+
+@code {
+    protected override void OnInitialized() => AppState.OnChange += HandleChange;
+
+    private void OnSliderMixChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var val))
+        {
+            SetCapitalPct(val);
+        }
+    }
+
+    private void SetCapitalPct(double pct)
+    {
+        AppState.CurrentScenario.Strategy.CapitalSharePct = pct;
+        AppState.Recalculate();
+    }
+
+    private void SetStaggering(int years)
+    {
+        AppState.CurrentScenario.Strategy.CapitalStaggeringYears = years;
+        AppState.Recalculate();
+    }
+
+    private void OnGoalChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<OptimizationGoal>(e.Value?.ToString(), out var goal))
+        {
+            AppState.CurrentScenario.Strategy.OptimizationGoal = goal;
+            AppState.Recalculate();
+        }
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => AppState.OnChange -= HandleChange;
+}
